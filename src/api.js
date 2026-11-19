@@ -1,0 +1,26 @@
+async function request(url, options) {
+  const res = await fetch(url, options);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Lỗi ${res.status}`);
+  return data;
+}
+
+const json = (method, body) => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  // body có thể là chuỗi JSON đã serialize sẵn (từ Excalidraw) hoặc object thường.
+  body: typeof body === "string" ? body : JSON.stringify(body),
+});
+
+const url = (name) => `/api/drawings/${encodeURIComponent(name)}`;
+
+export const listDrawings = () => request("/api/drawings");
+export const loadDrawing = (name) => request(url(name));
+export const saveDrawing = (name, body) => request(url(name), json("PUT", body));
+export const createDrawing = (name, body) => request(`${url(name)}?create=1`, json("PUT", body));
+export const renameDrawing = (name, to) => request(`${url(name)}/rename`, json("POST", { to }));
+export const trashDrawing = (name) => request(url(name), { method: "DELETE" });
+export const loadLibrary = () => request("/api/library");
+export const saveLibrary = (body) => request("/api/library", json("PUT", body));
+export const loadLibraryFiles = () => request("/api/library-files");
+export const saveLibraryFile = (file) => request(`/api/library-files/${encodeURIComponent(file.id)}`, json("PUT", file));
