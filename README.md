@@ -1,39 +1,43 @@
 # Distit
 
-Trình vẽ tự host, tự động lưu vào máy, dựa trên [Excalidraw](https://github.com/excalidraw/excalidraw). Chạy ngay trên máy bạn. Mỗi bản vẽ là một file `.excalidraw` trong thư mục `drawings/`, được ghi tự động khoảng 1 giây sau mỗi thay đổi.
+A self-hosted drawing app built on [Excalidraw](https://github.com/excalidraw/excalidraw) that autosaves to your own disk. Each drawing is a `.excalidraw` file in the `drawings/` folder, written automatically about one second after every change. The interface is in Vietnamese.
 
-## Chạy
+## Run
 
-Bấm đúp `start.bat`. Trình duyệt sẽ mở `http://localhost:5180`. Giữ cửa sổ đen mở trong lúc vẽ; đóng nó là tắt server.
+On Windows, double-click `start.bat`. It installs packages and builds the app on first run, then opens `http://localhost:5180` in your browser. Keep the console window open while you draw; closing it stops the server.
 
-Hoặc chạy bằng lệnh:
+Or from a terminal:
 
 ```bash
+git clone https://github.com/dpvinh30092005/distit.git
+cd distit
 npm install
 npm run build
 npm start
 ```
 
-## Dùng
+Requires Node.js 20.19+ or 22.12+.
 
-- **Tự động lưu**: góc trên bên phải hiện "Đã lưu hh:mm:ss". `Ctrl+S` để lưu ngay.
-- **Nhiều bản vẽ**: cột bên trái. `+ Mới` để tạo, bấm để mở, bấm đúp hoặc ✎ để đổi tên.
-- **Xóa** (✕): file được dời vào `drawings/.trash/`, không mất hẳn. Muốn lấy lại thì kéo file ra lại `drawings/` và bỏ phần ngày giờ trong tên.
-- **Thư viện hình**: lưu ở `drawings/library.excalidrawlib`, dùng chung cho mọi bản vẽ. Thêm được cả ảnh: dữ liệu ảnh của thư viện nằm trong `drawings/library-files/`. Excalidraw gốc chặn việc này, app vá lại bằng `scripts/patch-excalidraw.mjs` (tự chạy sau `npm install` và trước `npm run build`).
-- **Thư viện có sẵn**: mở bảng Thư viện (biểu tượng quyển sách) rồi bấm `Browse libraries` để vào libraries.excalidraw.com. Bấm `Add to Excalidraw` ở thư viện muốn dùng, nó sẽ được tải về và lưu vào file thư viện ở trên. Bước này cần có mạng.
-- **Xóa nền ảnh**: chọn 1 hoặc nhiều ảnh, bấm nút `Xóa nền ảnh` ở góc trên bên phải. Tách nền chạy ngay trong trình duyệt, ảnh không gửi đi đâu; `Ctrl+Z` để lấy lại ảnh gốc. Lần đầu cần mạng để tải model (khoảng 100 MB, lưu trong `.cache/`), các lần sau chạy offline. Dùng thư viện @imgly/background-removal (giấy phép AGPL-3.0: thoải mái dùng cá nhân, nhưng nếu đem app này chạy làm dịch vụ cho người khác thì phải công khai mã nguồn).
-- File `.excalidraw` mở được trên excalidraw.com và ngược lại: chép file vào `drawings/` rồi tải lại trang.
+## Features
 
-## Cấu hình (biến môi trường)
+- **Autosave**: the top-right corner shows `Đã lưu hh:mm:ss` (saved at). `Ctrl+S` saves immediately.
+- **Multiple drawings**: listed in the left sidebar. `+ Mới` (New) creates one; click to open; double-click or ✎ to rename.
+- **Delete** (✕): the file is moved to `drawings/.trash/`, not erased. To restore it, move the file back into `drawings/` and remove the timestamp from its name.
+- **Shape library**: stored in `drawings/library.excalidrawlib` and shared by every drawing. Images can be added to it too; their data is kept in `drawings/library-files/`. Stock Excalidraw blocks images in the library, so `scripts/patch-excalidraw.mjs` patches it (runs automatically after `npm install` and before `npm run build`).
+- **Public libraries**: open the Library panel (book icon) and click `Browse libraries` to visit libraries.excalidraw.com. Click `Add to Excalidraw` on any library and it is downloaded into the shared library file above. Needs an internet connection.
+- **Background removal**: select one or more images and click `Xóa nền ảnh` (Remove background) in the top-right corner. It runs entirely in the browser, so images never leave your machine; `Ctrl+Z` restores the original. The first run downloads the model (about 100 MB, cached in `.cache/`); after that it works offline. Uses [@imgly/background-removal](https://github.com/imgly/background-removal-js), licensed AGPL-3.0: free for personal use, but if you run this app as a service for other people you must publish its source code.
+- **Compatible with excalidraw.com**: `.excalidraw` files open there and vice versa. Copy a file into `drawings/` and reload the page.
 
-| Biến | Mặc định | Ý nghĩa |
+## Configuration (environment variables)
+
+| Variable | Default | Meaning |
 |---|---|---|
-| `PORT` | `5180` | Cổng chạy server |
-| `HOST` | `127.0.0.1` | Đặt `0.0.0.0` để máy khác trong mạng LAN truy cập |
-| `DRAWINGS_DIR` | `./drawings` | Thư mục lưu bản vẽ (ví dụ trỏ vào OneDrive để có backup) |
+| `PORT` | `5180` | Server port |
+| `HOST` | `127.0.0.1` | Set to `0.0.0.0` to allow other machines on your LAN |
+| `DRAWINGS_DIR` | `./drawings` | Where drawings are stored (e.g. point it at OneDrive for backups) |
 
-App không có đăng nhập. Nếu mở `HOST=0.0.0.0`, ai trong mạng cũng xem và sửa được bản vẽ.
+There is no login. With `HOST=0.0.0.0`, anyone on your network can view and edit your drawings.
 
-## Sửa giao diện
+## Development
 
-Chạy `npm run dev:server` và `npm run dev` ở hai cửa sổ, mở `http://localhost:5173`. Sửa xong chạy lại `npm run build`.
+Run `npm run dev:server` and `npm run dev` in two terminals, then open `http://localhost:5173`. Run `npm run build` again when you are done.
