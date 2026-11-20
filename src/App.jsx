@@ -1,6 +1,8 @@
 import {
   CaptureUpdateAction,
+  convertToExcalidrawElements,
   Excalidraw,
+  Footer,
   getSceneVersion,
   newElementWith,
   serializeAsJSON,
@@ -10,6 +12,8 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "./api.js";
 import { removeImageBackground } from "./removeBg.js";
+import { cropToDataURL, grabElement, grabScreen } from "./capture.js";
+import CaptureOverlay from "./CaptureOverlay.jsx";
 import Sidebar, { ancestorsOf, baseOf, isInside, joinPath, parentOf } from "./Sidebar.jsx";
 
 const SAVE_DELAY = 1000;
@@ -19,6 +23,23 @@ const THEME_KEY = "excalidraw-host:theme";
 const SIDEBAR_KEY = "excalidraw-host:sidebar";
 const HIGHLIGHT_KEY = "excalidraw-host:highlight";
 const OPEN_FOLDERS_KEY = "excalidraw-host:open-folders";
+const PROPS_KEY = "excalidraw-host:props-panel";
+// Chỗ đang xem (cuộn, zoom) của từng bản vẽ, để F5 hay mở lại vẫn đúng chỗ cũ thay vì nhảy
+// về zoom 100% giữa bản vẽ (video to sẽ phủ kín màn hình).
+const VIEWS_KEY = "excalidraw-host:views";
+const loadViews = () => {
+  try {
+    return JSON.parse(store.get(VIEWS_KEY) || "{}") || {};
+  } catch {
+    return {};
+  }
+};
+const saveView = (name, view) => {
+  const views = loadViews();
+  if (view) views[name] = view;
+  else delete views[name];
+  store.set(VIEWS_KEY, JSON.stringify(views));
+};
 
 // Bút highlight = bút vẽ tự do của Excalidraw với màu dạ quang, trong suốt và nét dày.
 // Nét vẽ xong được làm đều (xem evenOutStrokes). Đo trên canvas: nét đều dày khoảng
@@ -155,6 +176,20 @@ export default function App() {
   liveAPI = excalidrawAPI;
   const requestedFilesRef = useRef(new Set());
   const [selectedImages, setSelectedImages] = useState([]);
+  // Id ảnh đang ở chế độ cắt (công cụ crop có sẵn của Excalidraw), null nếu không cắt.
+  const [cropping, setCropping] = useState(null);
+  const croppingRef = useRef(null);
+  // Ảnh vừa chụp màn hình, đang chờ người dùng khoanh vùng.
+  const [shot, setShot] = useState(null);
+  // Video nhúng (YouTube...) đang được chọn hoặc đang xem: vị trí trên màn hình để đặt nút
+  // chụp khung hình ngay dưới nó. snapping = đang chụp (ẩn nút để không lọt vào ảnh).
+  const [videoSpot, setVideoSpot] = useState(null);
+  const videoKeyRef = useRef("");
+  const viewRef = useRef(null);
+  const viewTimerRef = useRef(null);
+  const [snapping, setSnapping] = useState(false);
+  // Bảng thuộc tính bên trái của Excalidraw (màu, nét, độ mờ...): người dùng tự bật/tắt.
+  const [propsOpen, setPropsOpen] = useState(() => store.get(PROPS_KEY) !== "hidden");
   const [bgTask, setBgTask] = useState(null);
   const selectedImagesRef = useRef([]);
   const bgBusyRef = useRef(false);
@@ -305,6 +340,11 @@ export default function App() {
 
   // Bản vẽ đang mở giờ nằm ở đường dẫn mới.
   const retarget = useCallback((name) => {
+    const view = loadViews()[currentRef.current];
+    if (view) {
+      saveView(currentRef.current, null);
+      saveView(name, view);
+    }
     if (pendingRef.current?.name === currentRef.current) pendingRef.current.name = name;
     currentRef.current = name;
     store.set(LAST_KEY, name);
@@ -634,6 +674,34 @@ export default function App() {
         selectedImagesRef.current = picked;
         setSelectedImages(picked);
       }
+      // Video nhúng đang được chọn (một mình) hoặc đang bấm vào để xem.
+      const selectedIds = Object.keys(appState.selectedElementIds);
+      const activeId = appState.activeEmbeddable?.state === "active" ? appState.activeEmbeddable.element.id : null;
+      const videoId = activeId || (selectedIds.length === 1 ? selectedIds[0] : null);
+      const video = videoId && elements.find((e) => e.id === videoId);
+      let spot = null;
+      if (video && !video.isDeleted && (video.type === "embeddable" || video.type === "iframe")) {
+        const z = appState.zoom.value;
+        spot = {
+          id: video.id,
+          left: appState.offsetLeft + (video.x + appState.scrollX) * z,
+          top: appState.offsetTop + (video.y + appState.scrollY) * z,
+          width: video.width * z,
+          height: video.height * z,
+        };
+      }
+      const videoKey = spot
+        ? [spot.id, Math.round(spot.left), Math.round(spot.top), Math.round(spot.width), Math.round(spot.height)].join()
+        : "";
+      if (videoKey !== videoKeyRef.current) {
+        videoKeyRef.current = videoKey;
+        setVideoSpot(spot);
+      }
+      const crop = appState.croppingElementId || null;
+      if (crop !== croppingRef.current) {
+        croppingRef.current = crop;
+        setCropping(crop);
+      }
       // Ảnh vừa kéo từ thư viện ra chưa có dữ liệu trong bản vẽ: nạp từ kho ảnh của thư viện.
       const missing = [];
       for (const e of elements) {
@@ -646,6 +714,15 @@ export default function App() {
       }
       if (missing.length) setTimeout(() => liveAPI?.addFiles(missing), 0);
       if (appState.isLoading || !currentRef.current) return;
+      // Nhớ chỗ đang xem, gom lại ghi một lần khi người dùng dừng cuộn/zoom.
+      const view = { x: appState.scrollX, y: appState.scrollY, zoom: appState.zoom.value };
+      const viewName = currentRef.current;
+      const last = viewRef.current;
+      if (!last || last.x !== view.x || last.y !== view.y || last.zoom !== view.zoom) {
+        viewRef.current = view;
+        clearTimeout(viewTimerRef.current);
+        viewTimerRef.current = setTimeout(() => saveView(viewName, view), 400);
+      }
       const sig = signature(elements, appState, files);
       if (sig === sigRef.current) return;
       sigRef.current = sig;
@@ -724,6 +801,124 @@ export default function App() {
     }
   }, [excalidrawAPI]);
 
+  // Bật/tắt công cụ cắt ảnh có sẵn của Excalidraw (giống bấm đúp vào ảnh). Kéo các góc để
+  // cắt; ảnh gốc vẫn giữ nguyên nên cắt lại hay Ctrl+Z đều được.
+  const toggleCrop = useCallback(() => {
+    const xapi = liveAPI;
+    if (!xapi) return;
+    const id = croppingRef.current ? null : selectedImagesRef.current[0];
+    if (!croppingRef.current && !id) return;
+    xapi.updateScene({
+      appState: { croppingElementId: id, isCropping: false },
+      captureUpdate: id ? CaptureUpdateAction.NEVER : CaptureUpdateAction.IMMEDIATELY,
+    });
+  }, []);
+
+  const togglePropsPanel = useCallback(() => {
+    setPropsOpen((v) => {
+      store.set(PROPS_KEY, v ? "hidden" : "shown");
+      return !v;
+    });
+  }, []);
+
+  const startCapture = useCallback(async () => {
+    try {
+      setShot(await grabScreen());
+    } catch (err) {
+      // Người dùng bấm Cancel trong hộp chọn màn hình thì thôi, không báo lỗi.
+      if (err.name !== "NotAllowedError" && err.name !== "AbortError") {
+        setError(`Could not capture the screen: ${err.message}`);
+      }
+    }
+  }, []);
+
+  // Chèn vùng đã chụp vào giữa khung nhìn, hiện đúng cỡ như lúc thấy trên màn hình (nhưng
+  // không to quá 80% khung nhìn), rồi chọn sẵn nó.
+  const insertCapture = useCallback(
+    (rect) => {
+      const source = shot;
+      setShot(null);
+      const xapi = liveAPI;
+      if (!xapi || !source) return;
+      const dataURL = cropToDataURL(source, rect);
+      const fileId = `capture-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+      xapi.addFiles([{ id: fileId, dataURL, mimeType: dataURL.slice(5, dataURL.indexOf(";")), created: Date.now() }]);
+      const s = xapi.getAppState();
+      const zoom = s.zoom.value;
+      const dpr = window.devicePixelRatio || 1;
+      const fit = Math.min(1, (s.width * 0.8 * dpr) / rect.width, (s.height * 0.8 * dpr) / rect.height);
+      const width = (rect.width * fit) / dpr / zoom;
+      const height = (rect.height * fit) / dpr / zoom;
+      const x = s.width / 2 / zoom - s.scrollX - width / 2;
+      const y = s.height / 2 / zoom - s.scrollY - height / 2;
+      const [image] = convertToExcalidrawElements([{ type: "image", fileId, x, y, width, height }]);
+      xapi.setActiveTool({ type: "selection" });
+      xapi.updateScene({
+        elements: [...xapi.getSceneElementsIncludingDeleted(), image],
+        appState: { selectedElementIds: { [image.id]: true } },
+        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+      });
+    },
+    [shot],
+  );
+
+  // Chụp khung hình đang hiện của video nhúng, đặt ảnh ngay bên phải video, cùng chiều rộng.
+  const snapVideo = useCallback(async (id) => {
+    const xapi = liveAPI;
+    const el = xapi?.getSceneElements().find((e) => e.id === id);
+    if (!el) return;
+    // Excalidraw không cho lấy iframe theo id hình: chọn iframe nằm đúng chỗ của hình đó.
+    const s = xapi.getAppState();
+    const cx = s.offsetLeft + (el.x + el.width / 2 + s.scrollX) * s.zoom.value;
+    const cy = s.offsetTop + (el.y + el.height / 2 + s.scrollY) * s.zoom.value;
+    const frame = [...document.querySelectorAll("iframe.excalidraw__embeddable")]
+      .map((f) => ({ f, r: f.getBoundingClientRect() }))
+      .filter(({ r }) => r.width > 0)
+      .map(({ f, r }) => ({ f, d: Math.hypot(r.left + r.width / 2 - cx, r.top + r.height / 2 - cy) }))
+      .sort((a, b) => a.d - b.d)[0]?.f;
+    if (!frame) {
+      setError("Scroll the video into view first.");
+      return;
+    }
+    setSnapping(true);
+    let canvas;
+    try {
+      canvas = await grabElement(frame);
+    } catch (err) {
+      if (err.name !== "NotAllowedError" && err.name !== "AbortError") {
+        setError(`Could not capture the video: ${err.message}`);
+      }
+      return;
+    } finally {
+      setSnapping(false);
+    }
+    const dataURL = cropToDataURL(canvas, { x: 0, y: 0, width: canvas.width, height: canvas.height });
+    const fileId = `snap-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+    xapi.addFiles([{ id: fileId, dataURL, mimeType: dataURL.slice(5, dataURL.indexOf(";")), created: Date.now() }]);
+    const width = el.width;
+    const height = (canvas.height / canvas.width) * width;
+    // Chụp nhiều lần thì ảnh sau xếp xuống dưới ảnh trước, không đè lên nhau.
+    const x = el.x + el.width + 40;
+    let y = el.y;
+    const others = xapi.getSceneElements().filter((e) => e.x < x + width && e.x + e.width > x);
+    for (let moved = true; moved; ) {
+      moved = false;
+      for (const e of others) {
+        if (e.y < y + height && e.y + e.height > y) {
+          y = e.y + e.height + 20;
+          moved = true;
+        }
+      }
+    }
+    const [image] = convertToExcalidrawElements([{ type: "image", fileId, x, y, width, height }]);
+    xapi.setActiveTool({ type: "selection" });
+    xapi.updateScene({
+      elements: [...xapi.getSceneElementsIncludingDeleted(), image],
+      appState: { selectedElementIds: { [image.id]: true }, activeEmbeddable: null },
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    });
+  }, []);
+
   const toggleSidebar = () => {
     store.set(SIDEBAR_KEY, open ? "closed" : "open");
     setOpen(!open);
@@ -731,14 +926,24 @@ export default function App() {
 
   // Chỉ dựng lại khi mở bản vẽ khác, để Excalidraw không nhận initialData mới mỗi lần render.
   const initialData = useMemo(
-    () =>
-      scene && {
+    () => {
+      if (!scene) return null;
+      viewRef.current = null;
+      const view = loadViews()[currentRef.current];
+      const ok = view && [view.x, view.y, view.zoom].every(Number.isFinite) && view.zoom > 0;
+      return {
         elements: scene.data.elements,
-        appState: { ...scene.data.appState, theme: themeRef.current },
+        appState: {
+          ...scene.data.appState,
+          theme: themeRef.current,
+          ...(ok && { scrollX: view.x, scrollY: view.y, zoom: { value: view.zoom } }),
+        },
         files: scene.data.files,
         libraryItems: libraryRef.current,
-        scrollToContent: true,
-      },
+        // Chưa có chỗ xem cũ (lần đầu mở) thì đưa nội dung vào giữa như trước.
+        scrollToContent: !ok,
+      };
+    },
     [scene],
   );
 
@@ -757,6 +962,12 @@ export default function App() {
     const hp = highlightPrefs;
     return (
       <div className="top-right">
+        <div className={`save-status ${status.kind}`} title={status.message || "Autosaves to this computer"}>
+          <span className="dot" />
+          <span className="label">{label}</span>
+        </div>
+        {/* Các nút thêm của app gom vào một cụm, cùng kiểu với nút Library/undo của Excalidraw. */}
+        <div className="tool-group">
         <div className={`highlighter ${highlightOn ? "active" : ""}`}>
           <button
             className="highlight-toggle"
@@ -774,7 +985,6 @@ export default function App() {
                 strokeLinejoin="round"
               />
             </svg>
-            <span className="label">Highlight</span>
           </button>
           {/* Bảng chỉnh thả xuống dưới nút, không làm hàng trên cùng rộng thêm. */}
           {highlightOn && (
@@ -831,19 +1041,54 @@ export default function App() {
             </div>
           )}
         </div>
-        {(count > 0 || bgTask) && (
+        <button className="tool-btn" onClick={startCapture} title="Capture part of your screen, a window or a tab">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+            <path
+              d="M4 8V6a2 2 0 0 1 2-2h2m8 0h2a2 2 0 0 1 2 2v2m0 8v2a2 2 0 0 1-2 2h-2m-8 0H6a2 2 0 0 1-2-2v-2"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+            />
+            <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" strokeWidth="1.8" />
+          </svg>
+        </button>
+        {(cropping || count === 1) && (
           <button
-            className="remove-bg"
-            onClick={removeBackground}
-            disabled={!!bgTask}
-            title="Runs on your machine; images are not sent anywhere. Ctrl+Z restores the original."
+            className={`tool-btn ${cropping ? "active" : ""}`}
+            onClick={toggleCrop}
+            title={cropping ? "Finish cropping (Enter)" : "Crop the image: drag its corners (or double-click the image)"}
           >
-            {bgTask ? bgTask.label : count > 1 ? `Remove background (${count})` : "Remove background"}
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+              <path
+                d="M6 2v14a2 2 0 0 0 2 2h14M2 6h14a2 2 0 0 1 2 2v14"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
+            </svg>
           </button>
         )}
-        <div className={`save-status ${status.kind}`} title={status.message || "Autosaves to this computer"}>
-          <span className="dot" />
-          <span className="label">{label}</span>
+        {(count > 0 || bgTask) && (
+          <button
+            className={`tool-btn ${bgTask ? "busy" : ""}`}
+            onClick={removeBackground}
+            disabled={!!bgTask}
+            title={`Remove background${count > 1 ? ` from ${count} images` : ""}. Runs on your machine; images are not sent anywhere. Ctrl+Z restores the original.`}
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+              <path
+                d="m4 20 9-9m2-2 1.5-1.5M15 4v2m0 6v2m-6-8h2m6 6h2M17.5 6.5 19 5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
+            </svg>
+            {bgTask && <span>{bgTask.label}</span>}
+          </button>
+        )}
         </div>
       </div>
     );
@@ -852,6 +1097,9 @@ export default function App() {
     selectedImages,
     bgTask,
     removeBackground,
+    cropping,
+    toggleCrop,
+    startCapture,
     highlightOn,
     highlightPrefs,
     startHighlight,
@@ -886,7 +1134,8 @@ export default function App() {
   );
 
   return (
-    <div className={`app ${theme} ${highlightOn ? "highlighting" : ""}`}>
+    <div className={`app ${theme} ${highlightOn ? "highlighting" : ""} ${propsOpen && !videoSpot ? "" : "props-hidden"}`}>
+      {/* Chọn hay kéo video nhúng thì không bật bảng thuộc tính: video gần như không cần đổi màu, nét. */}
       <Sidebar
         open={open}
         onToggle={toggleSidebar}
@@ -912,9 +1161,57 @@ export default function App() {
             onChange={onChange}
             onLibraryChange={onLibraryChange}
             renderTopRightUI={renderStatus}
-          />
+          >
+            <Footer>
+              <button
+                className="props-toggle"
+                onClick={togglePropsPanel}
+                aria-pressed={propsOpen}
+                title={propsOpen ? "Hide the style panel (colors, stroke, opacity…)" : "Show the style panel"}
+              >
+                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                  <rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
+                  <path d="M9 4v16" stroke="currentColor" strokeWidth="1.8" />
+                  {!propsOpen && <path d="m13 10 2 2-2 2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />}
+                  {propsOpen && <path d="m16 10-2 2 2 2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />}
+                </svg>
+              </button>
+            </Footer>
+          </Excalidraw>
+        )}
+        {videoSpot && !snapping && (
+          <button
+            className="video-snap"
+            style={{
+              left: Math.max(100, Math.min(videoSpot.left + videoSpot.width, window.innerWidth - 8)),
+              top: Math.max(8, Math.min(videoSpot.top + videoSpot.height + 14, window.innerHeight - 48)),
+            }}
+            // Bắt ngay lúc nhấn chuột và chặn lại: để lọt xuống, Excalidraw bỏ chọn video và
+            // nút biến mất trước khi kịp có click.
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              e.preventDefault();
+              e.stopPropagation();
+              snapVideo(videoSpot.id);
+            }}
+            title="Take a picture of the current video frame and put it next to the video"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+              <path
+                d="M4 8a2 2 0 0 1 2-2h1.5l1.5-2h6l1.5 2H18a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinejoin="round"
+              />
+              <circle cx="12" cy="12.5" r="3.2" fill="none" stroke="currentColor" strokeWidth="1.8" />
+            </svg>
+            Snapshot
+          </button>
         )}
       </main>
+
+      {shot && <CaptureOverlay shot={shot} onPick={insertCapture} onCancel={() => setShot(null)} />}
 
       {dialog && (
         <div

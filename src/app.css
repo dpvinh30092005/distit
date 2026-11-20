@@ -258,106 +258,10 @@ body,
   height: 100%;
 }
 
-.save-status {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 36px;
-  padding: 0 12px;
-  color: var(--muted);
-  font-size: 13px;
-  white-space: nowrap;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-
-.save-status .dot {
-  width: 8px;
-  height: 8px;
-  background: #2f9e44;
-  border-radius: 50%;
-}
-
-.save-status.dirty .dot,
-.save-status.saving .dot {
-  background: #f08c00;
-}
-
-.save-status.error {
-  color: var(--danger);
-}
-
-.save-status.error .dot {
-  background: var(--danger);
-}
-
-.top-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.app button.remove-bg {
-  height: 36px;
-  padding: 0 14px;
-  color: #fff;
-  font-size: 13px;
-  white-space: nowrap;
-  background: #6965db;
-  border-radius: 8px;
-}
-
-.app button.remove-bg:hover {
-  background: #5753c9;
-}
-
-.app button.remove-bg:disabled {
-  cursor: progress;
-  opacity: 0.85;
-}
-
-.highlighter {
-  position: relative;
-  display: flex;
-  align-items: center;
-  height: 36px;
-  padding: 0 4px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-
-.app button.highlight-toggle {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 6px;
-  font-size: 13px;
-  white-space: nowrap;
-}
-
 /* Đang highlight thì ẩn bảng thuộc tính của Excalidraw: bảng của nút highlight đã có
    màu, độ dày, độ đậm, còn mức Stroke width của Excalidraw (1/2/4) không khớp với bút này. */
 .app.highlighting .App-menu__left {
   display: none;
-}
-
-.highlight-panel {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 10;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 168px;
-  padding: 8px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: 0 4px 12px rgb(0 0 0 / 12%);
 }
 
 .hl-row {
@@ -410,15 +314,6 @@ body,
   color: var(--text);
 }
 
-.app button.highlight-toggle:hover {
-  background: var(--hover);
-}
-
-.highlighter.active button.highlight-toggle {
-  color: var(--accent);
-  background: var(--active);
-}
-
 .app button.swatch {
   width: 20px;
   height: 20px;
@@ -433,11 +328,91 @@ body,
   outline-offset: 1px;
 }
 
-/* Cửa sổ chưa rộng lắm: nút highlight chỉ còn biểu tượng, chữ xem ở tooltip. */
+/* Người dùng tắt bảng thuộc tính bên trái của Excalidraw. */
+.app.props-hidden .App-menu__left {
+  display: none;
+}
+
+/* Cửa sổ chưa rộng lắm: các nút chỉ còn biểu tượng, chữ xem ở tooltip. */
 @media (max-width: 1280px) {
-  .highlight-toggle .label {
+  .highlight-toggle .label,
+  .tool-btn .label {
     display: none;
   }
+}
+
+/* Màn hình khoanh vùng sau khi chụp. */
+.capture-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 24px 24px;
+  background: rgb(0 0 0 / 80%);
+  outline: none;
+}
+
+.capture-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 14px;
+  color: #fff;
+  font-size: 13px;
+  background: rgb(40 40 46 / 95%);
+  border-radius: 8px;
+}
+
+.capture-bar span {
+  margin-right: 6px;
+}
+
+.app .capture-bar button {
+  padding: 6px 12px;
+  background: rgb(255 255 255 / 12%);
+}
+
+.app .capture-bar button:hover {
+  background: rgb(255 255 255 / 22%);
+}
+
+.capture-stage {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  line-height: 0;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+.capture-stage img {
+  max-width: calc(100vw - 48px);
+  max-height: calc(100vh - 84px);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 30%);
+}
+
+.capture-box {
+  position: absolute;
+  border: 1.5px solid #fff;
+  box-shadow: 0 0 0 9999px rgb(0 0 0 / 45%);
+  pointer-events: none;
+}
+
+.capture-box span {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  padding: 2px 6px;
+  color: #fff;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  background: rgb(0 0 0 / 70%);
+  border-radius: 4px;
 }
 
 /* Màn hình hẹp: chỉ giữ chấm màu, chữ xem ở tooltip. */
@@ -445,6 +420,147 @@ body,
   .save-status .label {
     display: none;
   }
+}
+
+/* Góc trên phải: chữ "Saved" nhạt (không đóng khung), rồi cụm nút của app.
+   Màu, cỡ, bóng lấy đúng biến CSS của Excalidraw để giống nút Library, undo, zoom
+   (và tự đổi theo giao diện sáng/tối). */
+.top-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.save-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+}
+
+.save-status .dot {
+  width: 7px;
+  height: 7px;
+  background: #2f9e44;
+  border-radius: 50%;
+}
+
+.save-status.dirty .dot,
+.save-status.saving .dot {
+  background: #f08c00;
+}
+
+.save-status.error {
+  color: var(--danger);
+}
+
+.save-status.error .dot {
+  background: var(--danger);
+}
+
+.tool-group,
+.app button.props-toggle {
+  background: var(--color-surface-low);
+  border-radius: var(--border-radius-lg);
+  box-shadow: 0 0 0 1px var(--color-surface-lowest);
+}
+
+.tool-group {
+  display: flex;
+  align-items: center;
+}
+
+.highlighter {
+  position: relative;
+  display: flex;
+}
+
+.app .tool-group button.highlight-toggle,
+.app .tool-group button.tool-btn,
+.app button.props-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: var(--lg-button-size);
+  height: var(--lg-button-size);
+  padding: 0;
+  color: var(--color-on-surface);
+  font-size: 0.75rem;
+  white-space: nowrap;
+  border-radius: var(--border-radius-lg);
+}
+
+.app .tool-group button svg,
+.app button.props-toggle svg {
+  width: var(--lg-icon-size);
+  height: var(--lg-icon-size);
+}
+
+.app .tool-group button:hover,
+.app button.props-toggle:hover {
+  background: var(--color-surface-high);
+}
+
+/* Nút đang bật (bút highlight, đang cắt ảnh): cùng màu với công cụ đang chọn của Excalidraw. */
+.highlighter.active button.highlight-toggle,
+.app .tool-group button.tool-btn.active {
+  color: var(--color-primary);
+  background: var(--color-surface-primary-container);
+}
+
+.app .tool-group button.tool-btn.busy {
+  padding: 0 10px;
+  cursor: progress;
+}
+
+.highlight-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 168px;
+  padding: 8px;
+  background: var(--island-bg-color);
+  border-radius: var(--border-radius-lg);
+  box-shadow: var(--shadow-island);
+}
+
+/* Màn hình hẹp: chỉ giữ chấm màu, chữ xem ở tooltip. */
+@media (max-width: 900px) {
+  .save-status .label {
+    display: none;
+  }
+}
+
+/* Nút chụp khung hình, nằm ngay dưới góc phải của video nhúng đang chọn. */
+.app button.video-snap {
+  position: fixed;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  color: var(--text);
+  font-size: 0.8rem;
+  background: var(--panel);
+  border: none;
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px var(--border), 0 2px 8px rgb(0 0 0 / 12%);
+  cursor: pointer;
+  transform: translateX(-100%);
+}
+
+.app button.video-snap:hover {
+  color: var(--accent);
+  background: var(--hover);
 }
 
 .toast {
