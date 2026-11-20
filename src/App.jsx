@@ -19,21 +19,42 @@ const SIDEBAR_KEY = "excalidraw-host:sidebar";
 const HIGHLIGHT_KEY = "excalidraw-host:highlight";
 
 // Bút highlight = bút vẽ tự do của Excalidraw với màu dạ quang, trong suốt và nét dày.
-// Excalidraw vẽ nét bút dày tối đa strokeWidth × 4.25 px và mỏng đi khi kéo nhanh;
-// 8 cho nét vừa phủ một dòng chữ cỡ thường.
+// Nét vẽ xong được làm đều (xem evenOutStrokes), khi đó nét dày đúng strokeWidth × 4.25 px.
 const HIGHLIGHT_COLORS = [
-  { color: "#ffd43b", name: "Vàng" },
-  { color: "#8ce99a", name: "Xanh lá" },
-  { color: "#faa2c1", name: "Hồng" },
-  { color: "#74c0fc", name: "Xanh dương" },
+  { color: "#ffd43b", name: "Yellow" },
+  { color: "#8ce99a", name: "Green" },
+  { color: "#faa2c1", name: "Pink" },
+  { color: "#74c0fc", name: "Blue" },
 ];
-const HIGHLIGHT_OPACITY = 40;
-const HIGHLIGHT_WIDTH = 8;
+// Small ~13 px, Medium ~21 px (vừa một dòng chữ cỡ thường), Large ~34 px.
+const HIGHLIGHT_SIZES = [
+  { width: 3, name: "Small" },
+  { width: 5, name: "Medium" },
+  { width: 8, name: "Large" },
+];
+const HIGHLIGHT_DEFAULT = { color: HIGHLIGHT_COLORS[0].color, width: 5, opacity: 40 };
 
-const lastHighlightColor = () => {
-  const saved = store.get(HIGHLIGHT_KEY);
-  return HIGHLIGHT_COLORS.some((c) => c.color === saved) ? saved : HIGHLIGHT_COLORS[0].color;
+const loadHighlightPrefs = () => {
+  const raw = store.get(HIGHLIGHT_KEY);
+  let saved = {};
+  try {
+    saved = JSON.parse(raw) || {};
+  } catch {
+    // Bản cũ chỉ lưu mã màu.
+    if (raw?.startsWith("#")) saved = { color: raw };
+  }
+  const p = { ...HIGHLIGHT_DEFAULT };
+  if (HIGHLIGHT_COLORS.some((c) => c.color === saved.color)) p.color = saved.color;
+  if (HIGHLIGHT_SIZES.some((s) => s.width === saved.width)) p.width = saved.width;
+  if (Number.isInteger(saved.opacity) && saved.opacity >= 10 && saved.opacity <= 90) p.opacity = saved.opacity;
+  return p;
 };
+
+const highlightPen = (p) => ({
+  currentItemStrokeColor: p.color,
+  currentItemOpacity: p.opacity,
+  currentItemStrokeWidth: p.width,
+});
 
 const emptyScene = () => ({
   type: "excalidraw",
@@ -111,9 +132,12 @@ export default function App() {
   const [bgTask, setBgTask] = useState(null);
   const selectedImagesRef = useRef([]);
   const bgBusyRef = useRef(false);
-  // Màu bút highlight đang bật (null = tắt). highlightRef giữ thêm kiểu bút trước khi bật
-  // để trả lại khi tắt, kẻo bút thường cũng thành vàng nhạt.
-  const [highlight, setHighlight] = useState(null);
+  // Bút highlight: highlightPrefs là màu, độ dày, độ đậm (nhớ qua các lần mở app).
+  // highlightRef khác null khi đang bật, giữ kiểu bút trước khi bật để trả lại khi tắt
+  // (kẻo bút thường cũng thành vàng nhạt) và id các nét đang vẽ chờ làm đều.
+  const [highlightOn, setHighlightOn] = useState(false);
+  const [highlightPrefs, setHighlightPrefs] = useState(loadHighlightPrefs);
+  const highlightPrefsRef = useRef(highlightPrefs);
   const highlightRef = useRef(null);
 
   // Nối với libraries.excalidraw.com: khi bấm "Add to Excalidraw" bên đó, trang thư viện
@@ -329,13 +353,13 @@ export default function App() {
     const h = highlightRef.current;
     if (!h) return;
     highlightRef.current = null;
-    setHighlight(null);
+    setHighlightOn(false);
     if (!liveAPI) return;
     liveAPI.updateScene({ appState: h.saved, captureUpdate: CaptureUpdateAction.NEVER });
     if (toSelection) liveAPI.setActiveTool({ type: "selection" });
   }, []);
 
-  const startHighlight = useCallback((color) => {
+  const startHighlight = useCallback(() => {
     const xapi = liveAPI;
     if (!xapi) return;
     if (!highlightRef.current) {
@@ -346,24 +370,60 @@ export default function App() {
           currentItemOpacity: s.currentItemOpacity,
           currentItemStrokeWidth: s.currentItemStrokeWidth,
         },
+        drawing: new Set(),
       };
     }
-    store.set(HIGHLIGHT_KEY, color);
-    setHighlight(color);
+    setHighlightOn(true);
     // Chọn bút trước rồi mới đổi kiểu, để onChange không tưởng người dùng đã rời bút.
     xapi.setActiveTool({ type: "freedraw" });
     xapi.updateScene({
-      appState: {
-        currentItemStrokeColor: color,
-        currentItemOpacity: HIGHLIGHT_OPACITY,
-        currentItemStrokeWidth: HIGHLIGHT_WIDTH,
-      },
+      appState: highlightPen(highlightPrefsRef.current),
+      captureUpdate: CaptureUpdateAction.NEVER,
+    });
+  }, []);
+
+  // Đổi màu, độ dày hoặc độ đậm trong bảng của nút highlight.
+  const changeHighlight = useCallback((patch) => {
+    const next = { ...highlightPrefsRef.current, ...patch };
+    highlightPrefsRef.current = next;
+    setHighlightPrefs(next);
+    store.set(HIGHLIGHT_KEY, JSON.stringify(next));
+    if (highlightRef.current && liveAPI) {
+      liveAPI.updateScene({ appState: highlightPen(next), captureUpdate: CaptureUpdateAction.NEVER });
+    }
+  }, []);
+
+  // Vẽ bằng chuột, Excalidraw giả lập lực ấn theo tốc độ kéo: kéo nhanh nét mảnh đi, hai
+  // đầu nhọn, trông như bút lông. Bút dạ quang phải đều nét, nên vẽ xong thì đặt lực ấn
+  // cố định cho mọi điểm. NEVER: gộp vào bước vẽ, Ctrl+Z không phải bấm thêm một lần.
+  const evenOutStrokes = useCallback((ids) => {
+    const xapi = liveAPI;
+    if (!xapi) return;
+    xapi.updateScene({
+      elements: xapi
+        .getSceneElementsIncludingDeleted()
+        .map((e) =>
+          ids.has(e.id) && e.type === "freedraw" && !e.isDeleted
+            ? newElementWith(e, { simulatePressure: false, pressures: e.points.map(() => 0.5) })
+            : e,
+        ),
       captureUpdate: CaptureUpdateAction.NEVER,
     });
   }, []);
 
   const onChange = useCallback(
     (elements, appState, files) => {
+      const h = highlightRef.current;
+      if (h) {
+        // Nhớ nét đang vẽ bằng bút highlight; khi đã nhả chuột thì làm đều nét đó.
+        const live = appState.newElement;
+        if (live?.type === "freedraw") h.drawing.add(live.id);
+        const finished = [...h.drawing].filter((id) => id !== live?.id);
+        if (finished.length) {
+          finished.forEach((id) => h.drawing.delete(id));
+          setTimeout(() => evenOutStrokes(new Set(finished)), 0);
+        }
+      }
       // Người dùng chọn công cụ khác (chuột, hình chữ nhật, phím tắt...) thì tắt highlight.
       // Kiểm tra lại sau một nhịp vì lúc bật, việc chọn bút và đổi kiểu có thể về tách rời.
       if (highlightRef.current && appState.activeTool?.type !== "freedraw") {
@@ -404,7 +464,7 @@ export default function App() {
       clearTimeout(timerRef.current);
       timerRef.current = setTimeout(flush, SAVE_DELAY);
     },
-    [flush, stopHighlight],
+    [flush, stopHighlight, evenOutStrokes],
   );
 
   const onLibraryChange = useCallback((items) => {
@@ -504,18 +564,18 @@ export default function App() {
               ? `Đã lưu ${new Date(status.at).toLocaleTimeString("vi-VN")}`
               : "Đã lưu";
     const count = selectedImages.length;
-    const penColor = highlight || lastHighlightColor();
+    const hp = highlightPrefs;
     return (
       <div className="top-right">
-        <div className={`highlighter ${highlight ? "active" : ""}`}>
+        <div className={`highlighter ${highlightOn ? "active" : ""}`}>
           <button
             className="highlight-toggle"
-            aria-pressed={!!highlight}
-            onClick={() => (highlight ? stopHighlight(true) : startHighlight(penColor))}
-            title={highlight ? "Tắt bút highlight" : "Bút highlight: tô màu dạ quang lên bản vẽ"}
+            aria-pressed={highlightOn}
+            onClick={() => (highlightOn ? stopHighlight(true) : startHighlight())}
+            title={highlightOn ? "Turn off highlighter" : "Highlighter"}
           >
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-              <path d="M3 21h7" stroke={penColor} strokeWidth="4" strokeLinecap="round" />
+              <path d="M3 21h7" stroke={hp.color} strokeWidth="4" strokeLinecap="round" />
               <path
                 d="m9 15 7.5-7.5a2.1 2.1 0 0 1 3 3L12 18l-4 1 1-4Z"
                 fill="none"
@@ -526,19 +586,46 @@ export default function App() {
             </svg>
             <span className="label">Highlight</span>
           </button>
-          {/* Bảng màu thả xuống dưới nút, không làm hàng trên cùng rộng thêm. */}
-          {highlight && (
-            <div className="highlight-colors">
-              {HIGHLIGHT_COLORS.map((c) => (
-                <button
-                  key={c.color}
-                  className={`swatch ${c.color === highlight ? "on" : ""}`}
-                  style={{ "--swatch": c.color }}
-                  onClick={() => startHighlight(c.color)}
-                  title={c.name}
-                  aria-label={`Highlight màu ${c.name.toLowerCase()}`}
+          {/* Bảng chỉnh thả xuống dưới nút, không làm hàng trên cùng rộng thêm. */}
+          {highlightOn && (
+            <div className="highlight-panel">
+              <div className="hl-row">
+                {HIGHLIGHT_COLORS.map((c) => (
+                  <button
+                    key={c.color}
+                    className={`swatch ${c.color === hp.color ? "on" : ""}`}
+                    style={{ "--swatch": c.color }}
+                    onClick={() => changeHighlight({ color: c.color })}
+                    title={c.name}
+                    aria-label={`${c.name} highlighter`}
+                  />
+                ))}
+              </div>
+              <div className="hl-row">
+                {HIGHLIGHT_SIZES.map((s) => (
+                  <button
+                    key={s.width}
+                    className={`hl-size ${s.width === hp.width ? "on" : ""}`}
+                    onClick={() => changeHighlight({ width: s.width })}
+                    title={`${s.name} stroke`}
+                    aria-label={`${s.name} stroke`}
+                  >
+                    <span style={{ height: s.width * 1.5, background: hp.color, opacity: hp.opacity / 100 }} />
+                  </button>
+                ))}
+              </div>
+              <label className="hl-opacity">
+                <span>Opacity</span>
+                <input
+                  type="range"
+                  min="10"
+                  max="90"
+                  step="5"
+                  value={hp.opacity}
+                  onChange={(e) => changeHighlight({ opacity: Number(e.target.value) })}
                 />
-              ))}
+                <output>{hp.opacity}%</output>
+              </label>
             </div>
           )}
         </div>
@@ -558,12 +645,22 @@ export default function App() {
         </div>
       </div>
     );
-  }, [status, selectedImages, bgTask, removeBackground, highlight, startHighlight, stopHighlight]);
+  }, [
+    status,
+    selectedImages,
+    bgTask,
+    removeBackground,
+    highlightOn,
+    highlightPrefs,
+    startHighlight,
+    stopHighlight,
+    changeHighlight,
+  ]);
 
   const sorted = useMemo(() => [...drawings].sort(byName), [drawings]);
 
   return (
-    <div className={`app ${theme}`}>
+    <div className={`app ${theme} ${highlightOn ? "highlighting" : ""}`}>
       <aside className={`sidebar ${open ? "" : "collapsed"}`}>
         <div className="sidebar-head">
           <button

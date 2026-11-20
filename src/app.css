@@ -262,18 +262,76 @@ body,
   white-space: nowrap;
 }
 
-.highlight-colors {
+/* Đang highlight thì ẩn bảng thuộc tính của Excalidraw: bảng của nút highlight đã có
+   màu, độ dày, độ đậm, còn mức Stroke width của Excalidraw (1/2/4) không khớp với bút này. */
+.app.highlighting .App-menu__left {
+  display: none;
+}
+
+.highlight-panel {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
   z-index: 10;
   display: flex;
-  gap: 6px;
-  padding: 6px;
+  flex-direction: column;
+  gap: 8px;
+  width: 168px;
+  padding: 8px;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 8px;
   box-shadow: 0 4px 12px rgb(0 0 0 / 12%);
+}
+
+.hl-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.app button.hl-size {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+}
+
+.app button.hl-size:hover {
+  background: var(--hover);
+}
+
+.app button.hl-size.on {
+  background: var(--active);
+  border-color: var(--accent);
+}
+
+.hl-size span {
+  flex: 1;
+  border-radius: 99px;
+}
+
+.hl-opacity {
+  display: grid;
+  grid-template-columns: auto 1fr 32px;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.hl-opacity input {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.hl-opacity output {
+  text-align: right;
+  color: var(--text);
 }
 
 .app button.highlight-toggle:hover {
