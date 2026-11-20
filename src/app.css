@@ -313,23 +313,23 @@ body,
   border-radius: 99px;
 }
 
-.hl-opacity {
+.hl-slider {
   display: grid;
-  grid-template-columns: auto 1fr 32px;
+  grid-template-columns: 44px 1fr 34px;
   align-items: center;
   gap: 6px;
   font-size: 12px;
   color: var(--muted);
 }
 
-.hl-opacity input {
+.hl-slider input {
   width: 100%;
   min-width: 0;
   margin: 0;
   accent-color: var(--accent);
 }
 
-.hl-opacity output {
+.hl-slider output {
   text-align: right;
   color: var(--text);
 }

@@ -19,20 +19,26 @@ const SIDEBAR_KEY = "excalidraw-host:sidebar";
 const HIGHLIGHT_KEY = "excalidraw-host:highlight";
 
 // Bút highlight = bút vẽ tự do của Excalidraw với màu dạ quang, trong suốt và nét dày.
-// Nét vẽ xong được làm đều (xem evenOutStrokes), khi đó nét dày đúng strokeWidth × 4.25 px.
+// Nét vẽ xong được làm đều (xem evenOutStrokes). Đo trên canvas: nét đều dày khoảng
+// strokeWidth × 5.9 px ở zoom 100% (Excalidraw dùng size = strokeWidth × 4.25, nét thật
+// dày hơn khoảng 1.4 lần).
+const FREEDRAW_PX_PER_WIDTH = 5.9;
 const HIGHLIGHT_COLORS = [
   { color: "#ffd43b", name: "Yellow" },
   { color: "#8ce99a", name: "Green" },
   { color: "#faa2c1", name: "Pink" },
   { color: "#74c0fc", name: "Blue" },
 ];
-// Small ~13 px, Medium ~21 px (vừa một dòng chữ cỡ thường), Large ~34 px.
+// Size tính bằng px trên màn hình ở mức zoom lúc vẽ, nên đặt bao nhiêu thì nét hiện ra
+// đúng bấy nhiêu so với chữ đang nhìn, dù đang zoom 100% hay 350%.
+const HIGHLIGHT_SIZE_MIN = 4;
+const HIGHLIGHT_SIZE_MAX = 48;
 const HIGHLIGHT_SIZES = [
-  { width: 3, name: "Small" },
-  { width: 5, name: "Medium" },
-  { width: 8, name: "Large" },
+  { size: 10, name: "Small" },
+  { size: 18, name: "Medium" },
+  { size: 30, name: "Large" },
 ];
-const HIGHLIGHT_DEFAULT = { color: HIGHLIGHT_COLORS[0].color, width: 5, opacity: 40 };
+const HIGHLIGHT_DEFAULT = { color: HIGHLIGHT_COLORS[0].color, size: 18, opacity: 40 };
 
 const loadHighlightPrefs = () => {
   const raw = store.get(HIGHLIGHT_KEY);
@@ -45,15 +51,16 @@ const loadHighlightPrefs = () => {
   }
   const p = { ...HIGHLIGHT_DEFAULT };
   if (HIGHLIGHT_COLORS.some((c) => c.color === saved.color)) p.color = saved.color;
-  if (HIGHLIGHT_SIZES.some((s) => s.width === saved.width)) p.width = saved.width;
-  if (Number.isInteger(saved.opacity) && saved.opacity >= 10 && saved.opacity <= 90) p.opacity = saved.opacity;
+  const inRange = (n, min, max) => Number.isInteger(n) && n >= min && n <= max;
+  if (inRange(saved.size, HIGHLIGHT_SIZE_MIN, HIGHLIGHT_SIZE_MAX)) p.size = saved.size;
+  if (inRange(saved.opacity, 10, 90)) p.opacity = saved.opacity;
   return p;
 };
 
-const highlightPen = (p) => ({
+const highlightPen = (p, zoom) => ({
   currentItemStrokeColor: p.color,
   currentItemOpacity: p.opacity,
-  currentItemStrokeWidth: p.width,
+  currentItemStrokeWidth: p.size / (FREEDRAW_PX_PER_WIDTH * (zoom || 1)),
 });
 
 const emptyScene = () => ({
@@ -373,11 +380,13 @@ export default function App() {
         drawing: new Set(),
       };
     }
+    const zoom = xapi.getAppState().zoom.value;
+    highlightRef.current.zoom = zoom;
     setHighlightOn(true);
     // Chọn bút trước rồi mới đổi kiểu, để onChange không tưởng người dùng đã rời bút.
     xapi.setActiveTool({ type: "freedraw" });
     xapi.updateScene({
-      appState: highlightPen(highlightPrefsRef.current),
+      appState: highlightPen(highlightPrefsRef.current, zoom),
       captureUpdate: CaptureUpdateAction.NEVER,
     });
   }, []);
@@ -389,7 +398,10 @@ export default function App() {
     setHighlightPrefs(next);
     store.set(HIGHLIGHT_KEY, JSON.stringify(next));
     if (highlightRef.current && liveAPI) {
-      liveAPI.updateScene({ appState: highlightPen(next), captureUpdate: CaptureUpdateAction.NEVER });
+      liveAPI.updateScene({
+        appState: highlightPen(next, liveAPI.getAppState().zoom.value),
+        captureUpdate: CaptureUpdateAction.NEVER,
+      });
     }
   }, []);
 
@@ -422,6 +434,18 @@ export default function App() {
         if (finished.length) {
           finished.forEach((id) => h.drawing.delete(id));
           setTimeout(() => evenOutStrokes(new Set(finished)), 0);
+        }
+        // Zoom đổi thì tính lại độ dày, để nét vẫn đúng size đã chọn trên màn hình.
+        const zoom = appState.zoom?.value;
+        if (zoom && zoom !== h.zoom) {
+          h.zoom = zoom;
+          setTimeout(() => {
+            if (highlightRef.current !== h || !liveAPI) return;
+            liveAPI.updateScene({
+              appState: { currentItemStrokeWidth: highlightPen(highlightPrefsRef.current, zoom).currentItemStrokeWidth },
+              captureUpdate: CaptureUpdateAction.NEVER,
+            });
+          }, 0);
         }
       }
       // Người dùng chọn công cụ khác (chuột, hình chữ nhật, phím tắt...) thì tắt highlight.
@@ -604,17 +628,29 @@ export default function App() {
               <div className="hl-row">
                 {HIGHLIGHT_SIZES.map((s) => (
                   <button
-                    key={s.width}
-                    className={`hl-size ${s.width === hp.width ? "on" : ""}`}
-                    onClick={() => changeHighlight({ width: s.width })}
-                    title={`${s.name} stroke`}
-                    aria-label={`${s.name} stroke`}
+                    key={s.size}
+                    className={`hl-size ${s.size === hp.size ? "on" : ""}`}
+                    onClick={() => changeHighlight({ size: s.size })}
+                    title={`${s.name} (${s.size}px)`}
+                    aria-label={`${s.name} stroke, ${s.size}px`}
                   >
-                    <span style={{ height: s.width * 1.5, background: hp.color, opacity: hp.opacity / 100 }} />
+                    <span style={{ height: s.size * 0.4, background: hp.color, opacity: hp.opacity / 100 }} />
                   </button>
                 ))}
               </div>
-              <label className="hl-opacity">
+              <label className="hl-slider" title="Stroke size on screen at the current zoom">
+                <span>Size</span>
+                <input
+                  type="range"
+                  min={HIGHLIGHT_SIZE_MIN}
+                  max={HIGHLIGHT_SIZE_MAX}
+                  step="1"
+                  value={hp.size}
+                  onChange={(e) => changeHighlight({ size: Number(e.target.value) })}
+                />
+                <output>{hp.size}px</output>
+              </label>
+              <label className="hl-slider">
                 <span>Opacity</span>
                 <input
                   type="range"
