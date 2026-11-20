@@ -39,6 +39,8 @@ body,
   display: flex;
   flex: 0 0 240px;
   flex-direction: column;
+  /* Không cho đường dẫn dài ở chân cột (ví dụ thư mục OneDrive) kéo cột rộng ra. */
+  min-width: 0;
   min-height: 0;
   background: var(--panel);
   border-right: 1px solid var(--border);
@@ -237,6 +239,71 @@ body,
 .app button.remove-bg:disabled {
   cursor: progress;
   opacity: 0.85;
+}
+
+.highlighter {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 4px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.app button.highlight-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 6px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.highlight-colors {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 10;
+  display: flex;
+  gap: 6px;
+  padding: 6px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 12%);
+}
+
+.app button.highlight-toggle:hover {
+  background: var(--hover);
+}
+
+.highlighter.active button.highlight-toggle {
+  color: var(--accent);
+  background: var(--active);
+}
+
+.app button.swatch {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  background: var(--swatch);
+  border: 2px solid transparent;
+  border-radius: 50%;
+}
+
+.app button.swatch.on {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Cửa sổ chưa rộng lắm: nút highlight chỉ còn biểu tượng, chữ xem ở tooltip. */
+@media (max-width: 1280px) {
+  .highlight-toggle .label {
+    display: none;
+  }
 }
 
 /* Màn hình hẹp: chỉ giữ chấm màu, chữ xem ở tooltip. */
