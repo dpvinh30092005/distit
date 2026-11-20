@@ -10,6 +10,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "./api.js";
 import { removeImageBackground } from "./removeBg.js";
+import Sidebar, { ancestorsOf, baseOf, isInside, joinPath, parentOf } from "./Sidebar.jsx";
 
 const SAVE_DELAY = 1000;
 const RETRY_DELAY = 5000;
@@ -17,6 +18,7 @@ const LAST_KEY = "excalidraw-host:last";
 const THEME_KEY = "excalidraw-host:theme";
 const SIDEBAR_KEY = "excalidraw-host:sidebar";
 const HIGHLIGHT_KEY = "excalidraw-host:highlight";
+const OPEN_FOLDERS_KEY = "excalidraw-host:open-folders";
 
 // Bút highlight = bút vẽ tự do của Excalidraw với màu dạ quang, trong suốt và nét dày.
 // Nét vẽ xong được làm đều (xem evenOutStrokes). Đo trên canvas: nét đều dày khoảng
@@ -83,11 +85,11 @@ const signature = (elements, appState, files) =>
 
 const byName = (a, b) => a.name.localeCompare(b.name, "vi", { numeric: true });
 
-const pad = (n) => String(n).padStart(2, "0");
-
-const formatTime = (ms) => {
-  const d = new Date(ms);
-  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+// Tên bản vẽ/thư mục người dùng gõ: "/" và "\\" sẽ thành thư mục con, nên không cho.
+const checkName = (raw) => {
+  const name = raw.trim();
+  if (/[\\/]/.test(name)) throw new Error("Names cannot contain / or \\. Drag items onto a folder to move them.");
+  return name;
 };
 
 const store = {
@@ -120,6 +122,15 @@ window.__EXCALIDRAW_LIBRARY_FILES__ = new Proxy(libraryFiles, {
 
 export default function App() {
   const [drawings, setDrawings] = useState([]);
+  const [folders, setFolders] = useState([]);
+  // Thư mục đang mở trong cây (nhớ qua các lần mở app).
+  const [openFolders, setOpenFolders] = useState(() => {
+    try {
+      return new Set(JSON.parse(store.get(OPEN_FOLDERS_KEY)) || []);
+    } catch {
+      return new Set();
+    }
+  });
   const [dir, setDir] = useState("");
   const [current, setCurrent] = useState(null);
   const [scene, setScene] = useState(null);
@@ -161,10 +172,32 @@ export default function App() {
   const libraryRef = useRef([]);
   const librarySavedRef = useRef(null);
   const libraryTimerRef = useRef(null);
+  // true trong lúc server đang đổi tên/chuyển chỗ file của bản vẽ đang mở: chưa ghi gì,
+  // kẻo ghi vào đường dẫn cũ.
+  const holdRef = useRef(false);
+
+  useEffect(() => {
+    store.set(OPEN_FOLDERS_KEY, JSON.stringify([...openFolders]));
+  }, [openFolders]);
+
+  // Mở sẵn các thư mục chứa đường dẫn này, để thấy được nó trong cây.
+  const reveal = useCallback((path) => {
+    const want = ancestorsOf(path);
+    setOpenFolders((set) => (want.every((f) => set.has(f)) ? set : new Set([...set, ...want])));
+  }, []);
+
+  const toggleFolder = useCallback((path) => {
+    setOpenFolders((set) => {
+      const next = new Set(set);
+      if (!next.delete(path)) next.add(path);
+      return next;
+    });
+  }, []);
 
   const refresh = useCallback(async () => {
     const data = await api.listDrawings();
     setDrawings(data.drawings);
+    setFolders(data.folders || []);
     setDir(data.dir);
     return data.drawings;
   }, []);
@@ -174,7 +207,7 @@ export default function App() {
   const flush = useCallback(() => {
     clearTimeout(timerRef.current);
     const job = pendingRef.current;
-    if (!job) return chainRef.current;
+    if (!job || holdRef.current) return chainRef.current;
     pendingRef.current = null;
     setStatus({ kind: "saving" });
     chainRef.current = chainRef.current.then(async () => {
@@ -209,9 +242,10 @@ export default function App() {
         // Lần flush thứ hai bắt các nét vẽ vào bản cũ trong lúc đang tải bản mới.
         await flush();
         if (pendingRef.current) {
-          throw new Error("Chưa lưu được bản vẽ hiện tại nên chưa thể chuyển sang bản vẽ khác.");
+          throw new Error("The current drawing could not be saved yet, so another one cannot be opened.");
         }
         currentRef.current = name;
+        reveal(name);
         requestedFilesRef.current.clear();
         sigRef.current = signature(data.elements, data.appState, data.files);
         store.set(LAST_KEY, name);
@@ -223,16 +257,16 @@ export default function App() {
         setError(err.message);
       }
     },
-    [flush],
+    [flush, reveal],
   );
 
   const createNew = useCallback(
-    async (list) => {
+    async (list, folder = "") => {
       try {
         const taken = new Set(list.map((d) => d.name.toLowerCase()));
-        let n = list.length + 1;
-        while (taken.has(`bản vẽ ${n}`)) n++;
-        const name = `Bản vẽ ${n}`;
+        let n = list.filter((d) => parentOf(d.name) === folder).length + 1;
+        while (taken.has(joinPath(folder, `Drawing ${n}`).toLowerCase())) n++;
+        const name = joinPath(folder, `Drawing ${n}`);
         await api.createDrawing(name, emptyScene());
         await refresh();
         await openDrawing(name);
@@ -243,62 +277,182 @@ export default function App() {
     [refresh, openDrawing],
   );
 
-  const rename = useCallback(
-    async (from, rawTo) => {
+  // Bản vẽ đang mở bị server đổi đường dẫn (đổi tên, chuyển thư mục): lưu hết trước,
+  // dừng ghi trong lúc server dời file, rồi ghi tiếp các thay đổi mới vào chỗ mới.
+  const withSavesHeld = useCallback(
+    async (touchesCurrent, move) => {
+      if (!touchesCurrent) return move();
+      await flush();
+      if (pendingRef.current) throw new Error("The current drawing is not saved yet. Try again in a moment.");
+      holdRef.current = true;
+      try {
+        return await move();
+      } finally {
+        holdRef.current = false;
+        if (pendingRef.current) flush();
+      }
+    },
+    [flush],
+  );
+
+  // Bản vẽ đang mở giờ nằm ở đường dẫn mới.
+  const retarget = useCallback((name) => {
+    if (pendingRef.current?.name === currentRef.current) pendingRef.current.name = name;
+    currentRef.current = name;
+    store.set(LAST_KEY, name);
+    setCurrent(name);
+  }, []);
+
+  const moveDrawingTo = useCallback(
+    async (from, to) => {
       setEditing(null);
-      const to = rawTo.trim();
-      if (!to || to === from) return;
+      if (to === from) return;
       try {
         const isCurrent = from === currentRef.current;
-        if (isCurrent) {
-          await flush();
-          if (pendingRef.current) throw new Error("Chưa lưu được bản vẽ nên chưa thể đổi tên.");
-        }
-        const { name } = await api.renameDrawing(from, to);
-        if (isCurrent) {
-          currentRef.current = name;
-          // Thay đổi phát sinh trong lúc đổi tên phải ghi vào tên mới.
-          if (pendingRef.current?.name === from) pendingRef.current.name = name;
-          store.set(LAST_KEY, name);
-          setCurrent(name);
-        }
+        await withSavesHeld(isCurrent, async () => {
+          const { name } = await api.renameDrawing(from, to);
+          if (isCurrent) retarget(name);
+          reveal(name);
+        });
         await refresh();
         setError("");
       } catch (err) {
         setError(err.message);
       }
     },
-    [flush, refresh],
+    [withSavesHeld, retarget, reveal, refresh],
   );
 
-  const remove = useCallback(
-    async (name) => {
-      const ok = window.confirm(
-        `Chuyển "${name}" vào thùng rác?\n\nFile sẽ được dời vào thư mục drawings\\.trash, bạn vẫn lấy lại được.`,
-      );
-      if (!ok) return;
-      const isCurrent = name === currentRef.current;
+  const renameDrawing = useCallback(
+    (from, raw) => {
+      try {
+        const name = checkName(raw);
+        if (!name) return setEditing(null);
+        return moveDrawingTo(from, joinPath(parentOf(from), name));
+      } catch (err) {
+        setEditing(null);
+        setError(err.message);
+      }
+    },
+    [moveDrawingTo],
+  );
+
+  const moveDrawing = useCallback(
+    (from, folder) => moveDrawingTo(from, joinPath(folder, baseOf(from))),
+    [moveDrawingTo],
+  );
+
+  const moveFolderTo = useCallback(
+    async (from, to) => {
+      setEditing(null);
+      if (to === from) return;
+      if (isInside(to, from)) return setError("A folder cannot be moved into itself.");
+      try {
+        const cur = currentRef.current;
+        const inside = !!cur && isInside(cur, from);
+        await withSavesHeld(inside, async () => {
+          const { path: moved } = await api.renameFolder(from, to);
+          const remap = (p) => (p === from || isInside(p, from) ? moved + p.slice(from.length) : p);
+          if (inside) retarget(remap(cur));
+          setOpenFolders((set) => new Set([...set].map(remap)));
+          reveal(moved);
+        });
+        await refresh();
+        setError("");
+      } catch (err) {
+        setError(err.message);
+      }
+    },
+    [withSavesHeld, retarget, reveal, refresh],
+  );
+
+  const renameFolder = useCallback(
+    (from, raw) => {
+      try {
+        const name = checkName(raw);
+        if (!name) return setEditing(null);
+        return moveFolderTo(from, joinPath(parentOf(from), name));
+      } catch (err) {
+        setEditing(null);
+        setError(err.message);
+      }
+    },
+    [moveFolderTo],
+  );
+
+  const moveFolder = useCallback(
+    (from, folder) => moveFolderTo(from, joinPath(folder, baseOf(from))),
+    [moveFolderTo],
+  );
+
+  const addFolder = useCallback(
+    async (parent) => {
+      try {
+        const taken = new Set(folders.map((f) => f.toLowerCase()));
+        let n = 1;
+        const nameOf = () => joinPath(parent, n === 1 ? "New folder" : `New folder ${n}`);
+        while (taken.has(nameOf().toLowerCase())) n++;
+        const { path } = await api.createFolder(nameOf());
+        await refresh();
+        reveal(joinPath(path, "x"));
+        setEditing(`f:${path}`);
+        setError("");
+      } catch (err) {
+        setError(err.message);
+      }
+    },
+    [folders, refresh, reveal],
+  );
+
+  // Bỏ bản vẽ (hoặc thư mục) vào thùng rác. Nếu bản vẽ đang mở nằm trong đó thì ngừng
+  // nhận thay đổi cho nó, kẻo autosave tạo lại file vừa dời đi, rồi mở bản vẽ khác.
+  const trash = useCallback(
+    async (contains, doTrash) => {
+      const cur = currentRef.current;
+      const isCurrent = !!cur && contains(cur);
       try {
         if (isCurrent) {
           await flush();
-          // Ngừng nhận thay đổi cho bản này, kẻo autosave tạo lại file vừa dời đi.
           currentRef.current = null;
           clearTimeout(timerRef.current);
           pendingRef.current = null;
         }
-        await api.trashDrawing(name);
+        await doTrash();
         const list = await refresh();
+        setError("");
         if (!isCurrent) return;
         setCurrent(null);
         setScene(null);
         if (list.length) await openDrawing([...list].sort(byName)[0].name);
         else await createNew(list);
       } catch (err) {
-        if (isCurrent) currentRef.current = name;
+        if (isCurrent) currentRef.current = cur;
         setError(err.message);
       }
     },
     [flush, refresh, openDrawing, createNew],
+  );
+
+  const removeDrawing = useCallback(
+    (name) => {
+      const ok = window.confirm(
+        `Move "${baseOf(name)}" to the trash?\n\nThe file goes to the drawings\\.trash folder, so you can still get it back.`,
+      );
+      if (ok) trash((cur) => cur === name, () => api.trashDrawing(name));
+    },
+    [trash],
+  );
+
+  const removeFolder = useCallback(
+    (path) => {
+      const count = drawings.filter((d) => isInside(d.name, path)).length;
+      const what = count ? ` and the ${count === 1 ? "drawing" : `${count} drawings`} in it` : "";
+      const ok = window.confirm(
+        `Move the folder "${baseOf(path)}"${what} to the trash?\n\nIt goes to the drawings\\.trash folder, so you can still get it back.`,
+      );
+      if (ok) trash((cur) => isInside(cur, path), () => api.trashFolder(path));
+    },
+    [drawings, trash],
   );
 
   useEffect(() => {
@@ -317,7 +471,7 @@ export default function App() {
         if (pick) await openDrawing(pick.name);
         else await createNew(list);
       } catch (err) {
-        setError(`Không kết nối được server: ${err.message}`);
+        setError(`Cannot reach the server: ${err.message}`);
       }
     })();
     // Chỉ chạy một lần khi mở trang.
@@ -503,7 +657,7 @@ export default function App() {
         libraryFiles[file.id] = file;
         api.saveLibraryFile(file).catch((err) => {
           delete libraryFiles[file.id];
-          setError(`Không lưu được ảnh vào thư viện: ${err.message}`);
+          setError(`Could not save the image to the library: ${err.message}`);
         });
       }
     }
@@ -517,7 +671,7 @@ export default function App() {
         await api.saveLibrary(body);
         librarySavedRef.current = body;
       } catch (err) {
-        setError(`Không lưu được thư viện hình: ${err.message}`);
+        setError(`Could not save the shape library: ${err.message}`);
       }
     }, SAVE_DELAY);
   }, []);
@@ -530,7 +684,7 @@ export default function App() {
     if (!xapi || !ids.length || bgBusyRef.current) return;
     const drawing = currentRef.current;
     bgBusyRef.current = true;
-    setBgTask({ label: "Đang chuẩn bị…" });
+    setBgTask({ label: "Preparing…" });
     try {
       for (const id of ids) {
         const el = xapi.getSceneElements().find((e) => e.id === id);
@@ -538,7 +692,7 @@ export default function App() {
         if (!file) continue;
         const dataURL = await removeImageBackground(file.dataURL, (key, current, total) => {
           const pct = total ? Math.round((current / total) * 100) : 0;
-          setBgTask({ label: key.startsWith("fetch:") ? `Tải model lần đầu… ${pct}%` : "Đang tách nền…" });
+          setBgTask({ label: key.startsWith("fetch:") ? `Downloading model (first run)… ${pct}%` : "Removing background…" });
         });
         // Người dùng đã chuyển sang bản vẽ khác hoặc xóa ảnh trong lúc chờ thì bỏ qua.
         if (currentRef.current !== drawing) return;
@@ -551,7 +705,7 @@ export default function App() {
         });
       }
     } catch (err) {
-      setError(`Không xóa được nền ảnh: ${err.message}`);
+      setError(`Could not remove the background: ${err.message}`);
     } finally {
       bgBusyRef.current = false;
       setBgTask(null);
@@ -579,14 +733,14 @@ export default function App() {
   const renderStatus = useCallback(() => {
     const label =
       status.kind === "saving"
-        ? "Đang lưu…"
+        ? "Saving…"
         : status.kind === "dirty"
-          ? "Có thay đổi…"
+          ? "Unsaved changes…"
           : status.kind === "error"
-            ? "Lưu thất bại, đang thử lại"
+            ? "Save failed, retrying"
             : status.at
-              ? `Đã lưu ${new Date(status.at).toLocaleTimeString("vi-VN")}`
-              : "Đã lưu";
+              ? `Saved ${new Date(status.at).toLocaleTimeString("en-GB")}`
+              : "Saved";
     const count = selectedImages.length;
     const hp = highlightPrefs;
     return (
@@ -670,12 +824,12 @@ export default function App() {
             className="remove-bg"
             onClick={removeBackground}
             disabled={!!bgTask}
-            title="Tách nền ngay trên máy bạn, ảnh không gửi đi đâu. Ctrl+Z để lấy lại ảnh gốc."
+            title="Runs on your machine; images are not sent anywhere. Ctrl+Z restores the original."
           >
-            {bgTask ? bgTask.label : count > 1 ? `Xóa nền ${count} ảnh` : "Xóa nền ảnh"}
+            {bgTask ? bgTask.label : count > 1 ? `Remove background (${count})` : "Remove background"}
           </button>
         )}
-        <div className={`save-status ${status.kind}`} title={status.message || "Tự động lưu vào máy"}>
+        <div className={`save-status ${status.kind}`} title={status.message || "Autosaves to this computer"}>
           <span className="dot" />
           <span className="label">{label}</span>
         </div>
@@ -693,85 +847,55 @@ export default function App() {
     changeHighlight,
   ]);
 
-  const sorted = useMemo(() => [...drawings].sort(byName), [drawings]);
+  const sidebarActions = useMemo(
+    () => ({
+      openDrawing,
+      addDrawing: (folder) => createNew(drawings, folder),
+      renameDrawing,
+      moveDrawing,
+      removeDrawing,
+      addFolder,
+      renameFolder,
+      moveFolder,
+      removeFolder,
+    }),
+    [
+      openDrawing,
+      createNew,
+      drawings,
+      renameDrawing,
+      moveDrawing,
+      removeDrawing,
+      addFolder,
+      renameFolder,
+      moveFolder,
+      removeFolder,
+    ],
+  );
 
   return (
     <div className={`app ${theme} ${highlightOn ? "highlighting" : ""}`}>
-      <aside className={`sidebar ${open ? "" : "collapsed"}`}>
-        <div className="sidebar-head">
-          <button
-            className="icon"
-            onClick={toggleSidebar}
-            title={open ? "Thu gọn danh sách" : "Mở danh sách bản vẽ"}
-          >
-            {open ? "«" : "»"}
-          </button>
-          {open && (
-            <>
-              <strong>Bản vẽ</strong>
-              <button className="primary" onClick={() => createNew(drawings)}>
-                + Mới
-              </button>
-            </>
-          )}
-        </div>
-        {open && (
-          <ul className="drawing-list">
-            {sorted.map((d) => (
-              <li key={d.name} className={d.name === current ? "active" : ""}>
-                {editing === d.name ? (
-                  <input
-                    autoFocus
-                    defaultValue={d.name}
-                    maxLength={120}
-                    onFocus={(e) => e.target.select()}
-                    onBlur={(e) => rename(d.name, e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") e.target.blur();
-                      if (e.key === "Escape") setEditing(null);
-                    }}
-                  />
-                ) : (
-                  <>
-                    <button
-                      className="open"
-                      onClick={() => d.name !== current && openDrawing(d.name)}
-                      onDoubleClick={() => setEditing(d.name)}
-                      title="Bấm để mở, bấm đúp để đổi tên"
-                    >
-                      <span className="name">{d.name}</span>
-                      <span className="time">{formatTime(d.updatedAt)}</span>
-                    </button>
-                    <button className="icon" onClick={() => setEditing(d.name)} title="Đổi tên">
-                      ✎
-                    </button>
-                    <button
-                      className="icon danger"
-                      onClick={() => remove(d.name)}
-                      title="Chuyển vào thùng rác"
-                    >
-                      ✕
-                    </button>
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-        {open && dir && (
-          <div className="sidebar-foot" title={dir}>
-            Lưu tại: {dir}
-          </div>
-        )}
-      </aside>
+      <Sidebar
+        open={open}
+        onToggle={toggleSidebar}
+        drawings={drawings}
+        folders={folders}
+        current={current}
+        dir={dir}
+        openFolders={openFolders}
+        onToggleFolder={toggleFolder}
+        editing={editing}
+        setEditing={setEditing}
+        actions={sidebarActions}
+      />
 
       <main className="canvas">
         {scene && (
           <Excalidraw
             key={scene.id}
             excalidrawAPI={setExcalidrawAPI}
-            langCode="vi-VN"
-            name={current}
+            langCode="en"
+            name={current ? baseOf(current) : ""}
             initialData={initialData}
             onChange={onChange}
             onLibraryChange={onLibraryChange}
@@ -783,7 +907,7 @@ export default function App() {
       {error && (
         <div className="toast" role="alert">
           <span>{error}</span>
-          <button className="icon" onClick={() => setError("")} title="Đóng">
+          <button className="icon" onClick={() => setError("")} title="Close">
             ✕
           </button>
         </div>

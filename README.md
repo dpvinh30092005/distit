@@ -1,6 +1,6 @@
 # Distit
 
-A self-hosted drawing app built on [Excalidraw](https://github.com/excalidraw/excalidraw) that autosaves to your own disk. Each drawing is a `.excalidraw` file in the `drawings/` folder, written automatically about one second after every change. The interface is in Vietnamese.
+A self-hosted drawing app built on [Excalidraw](https://github.com/excalidraw/excalidraw) that autosaves to your own disk. Each drawing is a `.excalidraw` file in the `drawings/` folder (or a subfolder of it), written automatically about one second after every change.
 
 ## Run
 
@@ -20,13 +20,14 @@ Requires Node.js 20.19+ or 22.12+.
 
 ## Features
 
-- **Autosave**: the top-right corner shows `Đã lưu hh:mm:ss` (saved at). `Ctrl+S` saves immediately.
-- **Multiple drawings**: listed in the left sidebar. `+ Mới` (New) creates one; click to open; double-click or ✎ to rename.
-- **Delete** (✕): the file is moved to `drawings/.trash/`, not erased. To restore it, move the file back into `drawings/` and remove the timestamp from its name.
+- **Autosave**: the top-right corner shows `Saved hh:mm:ss`. `Ctrl+S` saves immediately.
+- **Multiple drawings**: listed in the left sidebar. `+ New` creates one; click to open; double-click or ✎ to rename.
+- **Folders**: nest them as deep as you like (up to 10 levels). The folder button next to `+ New` adds one at the top level; the `⋯` button (or right-click) on a folder adds a drawing or a subfolder inside it, renames it or deletes it. Drag drawings and folders onto a folder to move them, or onto empty space in the list to move them to the top level. Folders are real folders under `drawings/`, so you can also organise them in File Explorer and reload the page.
+- **Delete** (✕ on a drawing, `Move to trash` on a folder): it is moved to `drawings/.trash/`, keeping its folder path, not erased. To restore it, move it back into `drawings/` and remove the timestamp from its name.
 - **Shape library**: stored in `drawings/library.excalidrawlib` and shared by every drawing. Images can be added to it too; their data is kept in `drawings/library-files/`. Stock Excalidraw blocks images in the library, so `scripts/patch-excalidraw.mjs` patches it (runs automatically after `npm install` and before `npm run build`).
 - **Public libraries**: open the Library panel (book icon) and click `Browse libraries` to visit libraries.excalidraw.com. Click `Add to Excalidraw` on any library and it is downloaded into the shared library file above. Needs an internet connection.
 - **Highlighter**: click the marker button in the top-right corner to draw even, translucent strokes. The panel below it sets the color, the stroke size and the opacity, and remembers them. Size is measured on screen at the current zoom, so a 12px stroke looks 12px whether you are at 100% or 350%. Switching to any other tool turns it off and restores your normal pen.
-- **Background removal**: select one or more images and click `Xóa nền ảnh` (Remove background) in the top-right corner. It runs entirely in the browser, so images never leave your machine; `Ctrl+Z` restores the original. The first run downloads the model (about 100 MB, cached in `.cache/`); after that it works offline. Uses [@imgly/background-removal](https://github.com/imgly/background-removal-js), licensed AGPL-3.0: free for personal use, but if you run this app as a service for other people you must publish its source code.
+- **Background removal**: select one or more images and click `Remove background` in the top-right corner. It runs entirely in the browser, so images never leave your machine; `Ctrl+Z` restores the original. The first run downloads the model (about 100 MB, cached in `.cache/`); after that it works offline. Uses [@imgly/background-removal](https://github.com/imgly/background-removal-js), licensed AGPL-3.0: free for personal use, but if you run this app as a service for other people you must publish its source code.
 - **Compatible with excalidraw.com**: `.excalidraw` files open there and vice versa. Copy a file into `drawings/` and reload the page.
 
 ## Configuration (environment variables)

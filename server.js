@@ -20,10 +20,14 @@ await mkdir(DRAWINGS_DIR, { recursive: true });
 
 const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 
-// Tên bản vẽ trở thành tên file, nên chặn mọi thứ có thể thoát khỏi thư mục drawings
-// hoặc không hợp lệ trên Windows.
-function cleanName(raw) {
-  if (typeof raw !== "string") return null;
+const MAX_DEPTH = 10;
+// Thư mục ở gốc drawings mà app tự dùng, không cho đặt trùng tên.
+const RESERVED_DIRS = new Set(["library-files"]);
+
+// Mỗi phần của đường dẫn trở thành tên file/thư mục, nên chặn mọi thứ có thể thoát khỏi
+// thư mục drawings hoặc không hợp lệ trên Windows. Tên bắt đầu bằng dấu chấm bị chặn,
+// nên .trash không bao giờ lộ ra.
+function cleanSegment(raw) {
   const name = raw.normalize("NFC").trim();
   if (!name || name.length > 120) return null;
   if (/[<>:"/\\|?*\u0000-\u001f]/.test(name)) return null;
@@ -32,49 +36,90 @@ function cleanName(raw) {
   return name;
 }
 
-function fileOf(name) {
-  return path.join(DRAWINGS_DIR, name + EXT);
+// Bản vẽ và thư mục được gọi bằng đường dẫn tương đối dùng "/", ví dụ "DevOps/Kafka/Topic".
+function cleanPath(raw) {
+  if (typeof raw !== "string") return null;
+  const parts = raw.split("/").map(cleanSegment);
+  if (!parts.length || parts.length > MAX_DEPTH || parts.some((p) => !p)) return null;
+  if (RESERVED_DIRS.has(parts[0].toLowerCase())) return null;
+  return parts.join("/");
 }
+
+const parentOf = (rel) => (rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "");
+const baseOf = (rel) => rel.slice(rel.lastIndexOf("/") + 1);
+const dirOf = (rel) => path.join(DRAWINGS_DIR, ...rel.split("/"));
+const fileOf = (rel) => dirOf(rel) + EXT;
+// Windows không phân biệt hoa thường: "A/b" và "a/B" là cùng một chỗ.
+const samePath = (a, b) => a.toLowerCase() === b.toLowerCase();
+const isInside = (child, parent) => child.toLowerCase().startsWith(parent.toLowerCase() + "/");
 
 function stamp() {
   return new Date().toISOString().replace(/[:.]/g, "-");
+}
+
+// Xóa = chuyển vào drawings/.trash (giữ nguyên cây thư mục), để còn lấy lại được.
+async function moveToTrash(src, rel, ext = "") {
+  const dest = path.join(TRASH_DIR, ...parentOf(rel).split("/").filter(Boolean));
+  await mkdir(dest, { recursive: true });
+  await rename(src, path.join(dest, `${baseOf(rel)} (${stamp()})${ext}`));
 }
 
 const app = express();
 app.use(express.json({ limit: "500mb" }));
 
 app.param("name", (req, res, next, raw) => {
-  const name = cleanName(raw);
-  if (!name) return res.status(400).json({ error: "Tên bản vẽ không hợp lệ" });
+  const name = cleanPath(raw);
+  if (!name) return res.status(400).json({ error: "Invalid drawing name" });
   req.drawing = name;
   next();
 });
 
+app.param("folder", (req, res, next, raw) => {
+  const folder = cleanPath(raw);
+  if (!folder) return res.status(400).json({ error: "Invalid folder name" });
+  req.folder = folder;
+  next();
+});
+
+// Duyệt cả cây thư mục. Trả về cả thư mục rỗng để cột trái hiện được chúng.
+async function walk(dir, prefix, out) {
+  for (const e of await readdir(dir, { withFileTypes: true })) {
+    if (e.name.startsWith(".")) continue;
+    const rel = prefix ? `${prefix}/${e.name}` : e.name;
+    if (e.isDirectory()) {
+      if (!prefix && RESERVED_DIRS.has(e.name.toLowerCase())) continue;
+      out.folders.push(rel);
+      await walk(path.join(dir, e.name), rel, out);
+    } else if (e.isFile() && e.name.endsWith(EXT)) {
+      const info = await stat(path.join(dir, e.name));
+      out.drawings.push({ name: rel.slice(0, -EXT.length), updatedAt: info.mtimeMs, size: info.size });
+    }
+  }
+}
+
 app.get("/api/drawings", async (_req, res) => {
-  const entries = await readdir(DRAWINGS_DIR, { withFileTypes: true });
-  const drawings = await Promise.all(
-    entries
-      .filter((e) => e.isFile() && e.name.endsWith(EXT))
-      .map(async (e) => {
-        const info = await stat(path.join(DRAWINGS_DIR, e.name));
-        return { name: e.name.slice(0, -EXT.length), updatedAt: info.mtimeMs, size: info.size };
-      }),
-  );
-  drawings.sort((a, b) => b.updatedAt - a.updatedAt);
-  res.json({ dir: DRAWINGS_DIR, drawings });
+  const out = { folders: [], drawings: [] };
+  await walk(DRAWINGS_DIR, "", out);
+  out.drawings.sort((a, b) => b.updatedAt - a.updatedAt);
+  res.json({ dir: DRAWINGS_DIR, ...out });
 });
 
 app.get("/api/drawings/:name", async (req, res) => {
   const file = fileOf(req.drawing);
-  if (!existsSync(file)) return res.status(404).json({ error: "Không tìm thấy bản vẽ" });
+  if (!existsSync(file)) return res.status(404).json({ error: "Drawing not found" });
   res.type("json").send(await readFile(file, "utf8"));
 });
 
 app.put("/api/drawings/:name", async (req, res) => {
   const file = fileOf(req.drawing);
   // ?create=1: tạo mới, không được ghi đè bản vẽ đang có.
-  if (req.query.create && existsSync(file)) {
-    return res.status(409).json({ error: "Đã có bản vẽ trùng tên" });
+  if (req.query.create) {
+    if (existsSync(file)) return res.status(409).json({ error: "A drawing with that name already exists" });
+    await mkdir(path.dirname(file), { recursive: true });
+  } else if (!existsSync(path.dirname(file))) {
+    // Lưu thường thì không tạo thư mục: nếu thư mục vừa bị đổi tên hay xóa, một lần lưu
+    // đến muộn sẽ báo lỗi thay vì tạo lại thư mục cũ.
+    return res.status(404).json({ error: "The folder of this drawing no longer exists" });
   }
   // Ghi ra file tạm rồi đổi tên, để mất điện giữa chừng không làm hỏng bản vẽ cũ.
   const tmp = `${file}.${process.pid}.tmp`;
@@ -83,26 +128,57 @@ app.put("/api/drawings/:name", async (req, res) => {
   res.json({ ok: true, savedAt: Date.now() });
 });
 
+// Đổi tên hoặc chuyển bản vẽ sang thư mục khác: "to" là đường dẫn mới đầy đủ.
 app.post("/api/drawings/:name/rename", async (req, res) => {
-  const to = cleanName(req.body?.to);
-  if (!to) return res.status(400).json({ error: "Tên mới không hợp lệ" });
+  const to = cleanPath(req.body?.to);
+  if (!to) return res.status(400).json({ error: "Invalid new name" });
   const from = fileOf(req.drawing);
-  if (!existsSync(from)) return res.status(404).json({ error: "Không tìm thấy bản vẽ" });
-  // Windows không phân biệt hoa thường, nên đổi "a" thành "A" vẫn là cùng một file.
-  const sameFile = to.toLowerCase() === req.drawing.toLowerCase();
-  if (!sameFile && existsSync(fileOf(to))) {
-    return res.status(409).json({ error: "Đã có bản vẽ trùng tên" });
+  if (!existsSync(from)) return res.status(404).json({ error: "Drawing not found" });
+  if (!samePath(to, req.drawing) && existsSync(fileOf(to))) {
+    return res.status(409).json({ error: "A drawing with that name already exists there" });
   }
+  await mkdir(path.dirname(fileOf(to)), { recursive: true });
   await rename(from, fileOf(to));
   res.json({ ok: true, name: to });
 });
 
-// Xóa = chuyển vào drawings/.trash, không xóa hẳn, để còn lấy lại được.
 app.delete("/api/drawings/:name", async (req, res) => {
   const file = fileOf(req.drawing);
-  if (!existsSync(file)) return res.status(404).json({ error: "Không tìm thấy bản vẽ" });
-  await mkdir(TRASH_DIR, { recursive: true });
-  await rename(file, path.join(TRASH_DIR, `${req.drawing} (${stamp()})${EXT}`));
+  if (!existsSync(file)) return res.status(404).json({ error: "Drawing not found" });
+  await moveToTrash(file, req.drawing, EXT);
+  res.json({ ok: true });
+});
+
+app.put("/api/folders/:folder", async (req, res) => {
+  const dir = dirOf(req.folder);
+  if (existsSync(dir)) return res.status(409).json({ error: "A folder with that name already exists" });
+  await mkdir(dir, { recursive: true });
+  res.json({ ok: true, path: req.folder });
+});
+
+// Đổi tên hoặc chuyển thư mục (cùng mọi thứ bên trong): "to" là đường dẫn mới đầy đủ.
+app.post("/api/folders/:folder/rename", async (req, res) => {
+  const to = cleanPath(req.body?.to);
+  if (!to) return res.status(400).json({ error: "Invalid folder name" });
+  const from = dirOf(req.folder);
+  if (!existsSync(from) || !(await stat(from)).isDirectory()) {
+    return res.status(404).json({ error: "Folder not found" });
+  }
+  if (isInside(to, req.folder)) {
+    return res.status(400).json({ error: "Cannot move a folder into itself" });
+  }
+  if (!samePath(to, req.folder) && existsSync(dirOf(to))) {
+    return res.status(409).json({ error: "A folder with that name already exists there" });
+  }
+  await mkdir(path.dirname(dirOf(to)), { recursive: true });
+  await rename(from, dirOf(to));
+  res.json({ ok: true, path: to });
+});
+
+app.delete("/api/folders/:folder", async (req, res) => {
+  const dir = dirOf(req.folder);
+  if (!existsSync(dir)) return res.status(404).json({ error: "Folder not found" });
+  await moveToTrash(dir, req.folder);
   res.json({ ok: true });
 });
 
@@ -143,7 +219,7 @@ app.put("/api/library-files/:id", async (req, res) => {
   const { id } = req.params;
   const { dataURL, mimeType, created } = req.body || {};
   if (!FILE_ID.test(id) || typeof dataURL !== "string" || !dataURL.startsWith("data:")) {
-    return res.status(400).json({ error: "File ảnh không hợp lệ" });
+    return res.status(400).json({ error: "Invalid image file" });
   }
   await mkdir(LIBRARY_FILES_DIR, { recursive: true });
   const file = path.join(LIBRARY_FILES_DIR, `${id}.json`);
@@ -165,13 +241,13 @@ const BG_TYPES = { ".json": "application/json", ".wasm": "application/wasm", ".m
 app.get("/bg-assets/*file", async (req, res) => {
   const rel = [].concat(req.params.file).join("/");
   if (!/^[\w.-]+(\/[\w.-]+)*$/.test(rel) || rel.split("/").includes("..")) {
-    return res.status(400).json({ error: "Đường dẫn không hợp lệ" });
+    return res.status(400).json({ error: "Invalid path" });
   }
   const file = path.join(BG_CACHE, rel);
   res.type(BG_TYPES[path.extname(rel)] || "application/octet-stream");
   if (!existsSync(file)) {
     const upstream = await fetch(BG_CDN + rel);
-    if (!upstream.ok) return res.status(upstream.status).json({ error: `CDN trả về ${upstream.status}` });
+    if (!upstream.ok) return res.status(upstream.status).json({ error: `CDN returned ${upstream.status}` });
     await mkdir(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
     await writeFile(tmp, Buffer.from(await upstream.arrayBuffer()));
@@ -180,20 +256,20 @@ app.get("/bg-assets/*file", async (req, res) => {
   res.sendFile(file, { dotfiles: "allow" }); // thư mục .cache bắt đầu bằng dấu chấm
 });
 
-app.use("/api", (_req, res) => res.status(404).json({ error: "Không có API này" }));
+app.use("/api", (_req, res) => res.status(404).json({ error: "No such API" }));
 
 if (existsSync(DIST_DIR)) {
   app.use(express.static(DIST_DIR));
   app.get(/.*/, (_req, res) => res.sendFile(path.join(DIST_DIR, "index.html")));
 } else {
   app.get(/.*/, (_req, res) =>
-    res.status(503).type("text").send("Chưa build giao diện. Hãy chạy: npm run build"),
+    res.status(503).type("text").send("The UI is not built yet. Run: npm run build"),
   );
 }
 
 app.use((err, _req, res, _next) => {
   console.error(err);
-  res.status(err.status || 500).json({ error: err.message || "Lỗi máy chủ" });
+  res.status(err.status || 500).json({ error: err.message || "Server error" });
 });
 
 const URL_LOCAL = `http://localhost:${PORT}`;
@@ -206,14 +282,14 @@ function openBrowser() {
 }
 
 const server = app.listen(PORT, HOST, () => {
-  console.log(`Distit đang chạy tại ${URL_LOCAL}`);
-  console.log(`Bản vẽ được lưu ở: ${DRAWINGS_DIR}`);
+  console.log(`Distit is running at ${URL_LOCAL}`);
+  console.log(`Drawings are saved in: ${DRAWINGS_DIR}`);
   openBrowser();
 });
 
 server.on("error", (err) => {
   if (err.code !== "EADDRINUSE") throw err;
-  console.error(`Cổng ${PORT} đang được dùng. Có thể server đã chạy sẵn, hãy mở ${URL_LOCAL}`);
+  console.error(`Port ${PORT} is in use. The server may already be running; open ${URL_LOCAL}`);
   openBrowser();
   process.exitCode = 1;
 });
