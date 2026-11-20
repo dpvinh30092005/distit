@@ -333,6 +333,23 @@ body,
   display: none;
 }
 
+/* Thanh công cụ vẽ ở giữa phía trên (kèm dòng gợi ý dưới nó) trượt lên và ẩn đi. */
+.app .App-menu_top .shapes-section {
+  transition: opacity 0.15s, transform 0.15s, visibility 0.15s;
+}
+
+.app.toolbar-hidden .App-menu_top .shapes-section {
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(-12px);
+  pointer-events: none;
+}
+
+.footer-toggles {
+  display: flex;
+  gap: 6px;
+}
+
 /* Cửa sổ chưa rộng lắm: các nút chỉ còn biểu tượng, chữ xem ở tooltip. */
 @media (max-width: 1280px) {
   .highlight-toggle .label,

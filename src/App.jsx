@@ -26,6 +26,7 @@ const SIDEBAR_KEY = "excalidraw-host:sidebar";
 const HIGHLIGHT_KEY = "excalidraw-host:highlight";
 const OPEN_FOLDERS_KEY = "excalidraw-host:open-folders";
 const PROPS_KEY = "excalidraw-host:props-panel";
+const TOOLBAR_KEY = "excalidraw-host:toolbar";
 // Chỗ đang xem (cuộn, zoom) của từng bản vẽ, để F5 hay mở lại vẫn đúng chỗ cũ thay vì nhảy
 // về zoom 100% giữa bản vẽ (video to sẽ phủ kín màn hình).
 const VIEWS_KEY = "excalidraw-host:views";
@@ -222,6 +223,7 @@ export default function App() {
   }, [videoSpot, subsFor]);
   // Bảng thuộc tính bên trái của Excalidraw (màu, nét, độ mờ...): người dùng tự bật/tắt.
   const [propsOpen, setPropsOpen] = useState(() => store.get(PROPS_KEY) !== "hidden");
+  const [toolbarOpen, setToolbarOpen] = useState(() => store.get(TOOLBAR_KEY) !== "hidden");
   const [bgTask, setBgTask] = useState(null);
   const selectedImagesRef = useRef([]);
   const bgBusyRef = useRef(false);
@@ -853,6 +855,14 @@ export default function App() {
     });
   }, []);
 
+  // Ẩn/hiện thanh công cụ vẽ ở giữa phía trên. Phím tắt (R, E, P…) vẫn chọn công cụ được khi ẩn.
+  const toggleToolbar = useCallback(() => {
+    setToolbarOpen((v) => {
+      store.set(TOOLBAR_KEY, v ? "hidden" : "shown");
+      return !v;
+    });
+  }, []);
+
   const startCapture = useCallback(async () => {
     try {
       setShot(await grabScreen());
@@ -1162,7 +1172,7 @@ export default function App() {
     : 0;
 
   return (
-    <div className={`app ${theme} ${highlightOn ? "highlighting" : ""} ${propsOpen && !videoSpot ? "" : "props-hidden"}`}>
+    <div className={`app ${theme} ${highlightOn ? "highlighting" : ""} ${propsOpen && !videoSpot ? "" : "props-hidden"} ${toolbarOpen ? "" : "toolbar-hidden"}`}>
       {/* Chọn hay kéo video nhúng thì không bật bảng thuộc tính: video gần như không cần đổi màu, nét. */}
       <Sidebar
         open={open}
@@ -1191,6 +1201,7 @@ export default function App() {
             renderTopRightUI={renderStatus}
           >
             <Footer>
+              <div className="footer-toggles">
               <button
                 className="props-toggle"
                 onClick={togglePropsPanel}
@@ -1204,6 +1215,20 @@ export default function App() {
                   {propsOpen && <path d="m16 10-2 2 2 2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />}
                 </svg>
               </button>
+              <button
+                className="props-toggle"
+                onClick={toggleToolbar}
+                aria-pressed={toolbarOpen}
+                title={toolbarOpen ? "Hide the drawing toolbar (shortcuts still work)" : "Show the drawing toolbar"}
+              >
+                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                  <rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
+                  <path d="M3 9h18" stroke="currentColor" strokeWidth="1.8" />
+                  {toolbarOpen && <path d="m10 15 2-2 2 2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />}
+                  {!toolbarOpen && <path d="m10 13 2 2 2-2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />}
+                </svg>
+              </button>
+              </div>
             </Footer>
           </Excalidraw>
         )}
