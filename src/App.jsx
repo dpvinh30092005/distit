@@ -14,6 +14,8 @@ import * as api from "./api.js";
 import { removeImageBackground } from "./removeBg.js";
 import { cropToDataURL, grabElement, grabScreen } from "./capture.js";
 import CaptureOverlay from "./CaptureOverlay.jsx";
+import SubtitlePanel from "./SubtitlePanel.jsx";
+import { startYouTube } from "./youtube.js";
 import Sidebar, { ancestorsOf, baseOf, isInside, joinPath, parentOf } from "./Sidebar.jsx";
 
 const SAVE_DELAY = 1000;
@@ -134,6 +136,30 @@ const store = {
 // Excalidraw chỉ lưu phần tử trong thư viện, nên app tự giữ dữ liệu ảnh ở đây và ở server.
 const libraryFiles = {};
 let liveAPI = null;
+
+// Bảng mở dưới hai nút của video nếu đủ chỗ, không thì mở lên trên; cao vừa chỗ trống.
+const panelPlace = (top) => {
+  const below = window.innerHeight - (top + 32 + 8) - 8;
+  const above = top - 8 - 8;
+  const up = below < 340 && above > below;
+  return { className: up ? "up" : "", style: { maxHeight: Math.max(160, up ? above : below) } };
+};
+
+// Excalidraw không cho lấy iframe theo id hình: chọn iframe nằm đúng chỗ của hình đó.
+const iframeOf = (id) => {
+  const el = liveAPI?.getSceneElements().find((e) => e.id === id);
+  if (!el) return null;
+  const s = liveAPI.getAppState();
+  const cx = s.offsetLeft + (el.x + el.width / 2 + s.scrollX) * s.zoom.value;
+  const cy = s.offsetTop + (el.y + el.height / 2 + s.scrollY) * s.zoom.value;
+  return (
+    [...document.querySelectorAll("iframe.excalidraw__embeddable")]
+      .map((f) => ({ f, r: f.getBoundingClientRect() }))
+      .filter(({ r }) => r.width > 0)
+      .map(({ f, r }) => ({ f, d: Math.hypot(r.left + r.width / 2 - cx, r.top + r.height / 2 - cy) }))
+      .sort((a, b) => a.d - b.d)[0]?.f || null
+  );
+};
 // Ô xem trước trong thư viện đọc ảnh từ biến này (xem scripts/patch-excalidraw.mjs).
 // Ảnh vừa thêm từ bản vẽ có thể chưa kịp vào libraryFiles nên tra thêm file của bản vẽ.
 window.__EXCALIDRAW_LIBRARY_FILES__ = new Proxy(libraryFiles, {
@@ -188,6 +214,12 @@ export default function App() {
   const viewRef = useRef(null);
   const viewTimerRef = useRef(null);
   const [snapping, setSnapping] = useState(false);
+  // Bảng phụ đề đang mở cho video nào (id hình), null nếu đóng.
+  const [subsFor, setSubsFor] = useState(null);
+  useEffect(() => startYouTube(), []);
+  useEffect(() => {
+    if (!videoSpot || videoSpot.id !== subsFor) setSubsFor(null);
+  }, [videoSpot, subsFor]);
   // Bảng thuộc tính bên trái của Excalidraw (màu, nét, độ mờ...): người dùng tự bật/tắt.
   const [propsOpen, setPropsOpen] = useState(() => store.get(PROPS_KEY) !== "hidden");
   const [bgTask, setBgTask] = useState(null);
@@ -867,15 +899,7 @@ export default function App() {
     const xapi = liveAPI;
     const el = xapi?.getSceneElements().find((e) => e.id === id);
     if (!el) return;
-    // Excalidraw không cho lấy iframe theo id hình: chọn iframe nằm đúng chỗ của hình đó.
-    const s = xapi.getAppState();
-    const cx = s.offsetLeft + (el.x + el.width / 2 + s.scrollX) * s.zoom.value;
-    const cy = s.offsetTop + (el.y + el.height / 2 + s.scrollY) * s.zoom.value;
-    const frame = [...document.querySelectorAll("iframe.excalidraw__embeddable")]
-      .map((f) => ({ f, r: f.getBoundingClientRect() }))
-      .filter(({ r }) => r.width > 0)
-      .map(({ f, r }) => ({ f, d: Math.hypot(r.left + r.width / 2 - cx, r.top + r.height / 2 - cy) }))
-      .sort((a, b) => a.d - b.d)[0]?.f;
+    const frame = iframeOf(id);
     if (!frame) {
       setError("Scroll the video into view first.");
       return;
@@ -1133,6 +1157,10 @@ export default function App() {
     ],
   );
 
+  const videoTop = videoSpot
+    ? Math.max(8, Math.min(videoSpot.top + videoSpot.height + 14, window.innerHeight - 48))
+    : 0;
+
   return (
     <div className={`app ${theme} ${highlightOn ? "highlighting" : ""} ${propsOpen && !videoSpot ? "" : "props-hidden"}`}>
       {/* Chọn hay kéo video nhúng thì không bật bảng thuộc tính: video gần như không cần đổi màu, nét. */}
@@ -1180,18 +1208,44 @@ export default function App() {
           </Excalidraw>
         )}
         {videoSpot && !snapping && (
-          <button
-            className="video-snap"
+          <div
+            className="video-tools"
             style={{
-              left: Math.max(100, Math.min(videoSpot.left + videoSpot.width, window.innerWidth - 8)),
-              top: Math.max(8, Math.min(videoSpot.top + videoSpot.height + 14, window.innerHeight - 48)),
+              left: Math.max(260, Math.min(videoSpot.left + videoSpot.width, window.innerWidth - 8)),
+              top: videoTop,
             }}
-            // Bắt ngay lúc nhấn chuột và chặn lại: để lọt xuống, Excalidraw bỏ chọn video và
-            // nút biến mất trước khi kịp có click.
+            // Không để nhấn chuột lọt xuống: Excalidraw sẽ bỏ chọn video, nút và bảng biến mất
+            // trước khi kịp có click.
+            onPointerDown={(e) => e.stopPropagation()}
+            onKeyDown={(e) => e.stopPropagation()}
+          >
+          <button
+            className={`video-snap ${subsFor ? "active" : ""}`}
             onPointerDown={(e) => {
               if (e.button !== 0) return;
               e.preventDefault();
-              e.stopPropagation();
+              setSubsFor((cur) => (cur ? null : videoSpot.id));
+            }}
+            aria-expanded={!!subsFor}
+            title="Subtitles: turn on, translate, change size"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+              <rect x="3" y="5" width="18" height="14" rx="2.5" fill="none" stroke="currentColor" strokeWidth="1.8" />
+              <path
+                d="M10.5 10.2a2.2 2.2 0 1 0 0 3.6m6-3.6a2.2 2.2 0 1 0 0 3.6"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
+            </svg>
+            Subtitles
+          </button>
+          <button
+            className="video-snap"
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              e.preventDefault();
               snapVideo(videoSpot.id);
             }}
             title="Take a picture of the current video frame and put it next to the video"
@@ -1208,6 +1262,8 @@ export default function App() {
             </svg>
             Snapshot
           </button>
+          {subsFor && <SubtitlePanel iframe={iframeOf(subsFor)} {...panelPlace(videoTop)} />}
+          </div>
         )}
       </main>
 

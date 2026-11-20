@@ -540,9 +540,15 @@ body,
 }
 
 /* Nút chụp khung hình, nằm ngay dưới góc phải của video nhúng đang chọn. */
-.app button.video-snap {
+.video-tools {
   position: fixed;
-  z-index: 5;
+  z-index: 10;
+  display: flex;
+  gap: 6px;
+  transform: translateX(-100%);
+}
+
+.app button.video-snap {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -555,12 +561,137 @@ body,
   border-radius: 8px;
   box-shadow: 0 0 0 1px var(--border), 0 2px 8px rgb(0 0 0 / 12%);
   cursor: pointer;
-  transform: translateX(-100%);
 }
 
-.app button.video-snap:hover {
+.app button.video-snap:hover,
+.app button.video-snap.active {
   color: var(--accent);
   background: var(--hover);
+}
+
+/* Bảng phụ đề, mở ngay dưới hai nút của video (hoặc lên trên nếu gần đáy cửa sổ). */
+.subs-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 260px;
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+  padding: 14px;
+  color: var(--text);
+  font-size: 0.8rem;
+  background: var(--panel);
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--border), 0 8px 24px rgb(0 0 0 / 16%);
+}
+
+.subs-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.subs-col {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.subs-col > span {
+  color: var(--muted);
+}
+
+.subs-panel select {
+  height: 32px;
+  padding: 0 8px;
+  color: var(--text);
+  font: inherit;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.subs-sizes {
+  display: flex;
+  gap: 4px;
+}
+
+.app .subs-sizes button {
+  flex: 1;
+  height: 30px;
+  padding: 0;
+  color: var(--text);
+  font: inherit;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.app .subs-sizes button:hover {
+  background: var(--hover);
+}
+
+.app .subs-sizes button.active {
+  color: var(--accent);
+  background: var(--active);
+  border-color: transparent;
+}
+
+.subs-panel.up {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
+
+/* Công tắc bật/tắt dựng từ checkbox. */
+.subs-panel input.switch {
+  position: relative;
+  width: 34px;
+  height: 20px;
+  margin: 0;
+  background: var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background 0.15s;
+  appearance: none;
+}
+
+.subs-panel input.switch::after {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  background: #fff;
+  border-radius: 50%;
+  transition: transform 0.15s;
+  content: "";
+}
+
+.subs-panel input.switch:checked {
+  background: var(--accent);
+}
+
+.subs-panel input.switch:checked::after {
+  transform: translateX(14px);
+}
+
+.subs-note {
+  margin: 0;
+  color: var(--accent);
+}
+
+.subs-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.4;
 }
 
 .toast {

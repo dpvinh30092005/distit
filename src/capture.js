@@ -49,10 +49,6 @@ export function cropToDataURL(source, r) {
   return png.length > 2_000_000 ? canvas.toDataURL("image/jpeg", 0.9) : png;
 }
 
-// Luồng chia sẻ tab đang mở, giữ lại để chỉ phải bấm Allow một lần mỗi phiên. Trong lúc
-// giữ, Chrome hiện thanh "đang chia sẻ tab này"; bấm Stop ở đó (hoặc F5) là lần sau hỏi lại.
-let tab = null;
-
 // Chờ một khung hình mới, nhưng không quá `ms`: tab đứng yên thì trình duyệt không gửi khung mới.
 const nextFrame = (video, ms) =>
   new Promise((resolve) => {
@@ -65,9 +61,9 @@ const nextFrame = (video, ms) =>
     }
   });
 
+// Xin quyền xem tab này, chỉ để lấy một khung hình. Người gọi phải tắt luồng ngay sau khi chụp:
+// để luồng chạy thì Chrome quay cả tab liên tục, làm app chậm hẳn.
 async function tabCapture() {
-  const live = tab?.track.readyState === "live";
-  if (live) return tab;
   if (!navigator.mediaDevices?.getDisplayMedia) {
     throw new Error("This browser cannot capture the screen.");
   }
@@ -88,13 +84,17 @@ async function tabCapture() {
   const video = document.createElement("video");
   video.muted = true;
   video.srcObject = stream;
-  await video.play();
-  const current = { stream, track, video };
-  track.addEventListener("ended", () => {
-    if (tab === current) tab = null;
-  });
-  tab = current;
-  return current;
+  const stop = () => {
+    stream.getTracks().forEach((t) => t.stop());
+    video.srcObject = null;
+  };
+  try {
+    await video.play();
+  } catch (e) {
+    stop();
+    throw e;
+  }
+  return { track, video, stop };
 }
 
 // Chụp đúng khung của một phần tử trên chính trang này (video YouTube nhúng là iframe của
@@ -102,6 +102,14 @@ async function tabCapture() {
 // Chrome/Edge có CropTarget: trình duyệt tự cắt đúng phần tử. Không có thì tự cắt theo toạ độ.
 export async function grabElement(el) {
   const t = await tabCapture();
+  try {
+    return await grabFrame(t, el);
+  } finally {
+    t.stop();
+  }
+}
+
+async function grabFrame(t, el) {
   let cropped = false;
   if (typeof CropTarget === "function" && t.track.cropTo) {
     try {
@@ -112,7 +120,7 @@ export async function grabElement(el) {
       await t.track.cropTo(undefined).catch(() => {});
     }
   }
-  // Đợi khung hình mới: nút Snapshot vừa ẩn đi và vùng cắt vừa đổi.
+  // Đợi khung hình mới: nút Snapshot vừa ẩn đi, hộp thoại của Chrome vừa đóng và vùng cắt vừa đổi.
   for (let i = 0; i < 2; i++) await nextFrame(t.video, 300);
   const { video } = t;
   const full = document.createElement("canvas");
