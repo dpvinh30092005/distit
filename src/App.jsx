@@ -143,6 +143,14 @@ export default function App() {
   });
   const [theme, setTheme] = useState(store.get(THEME_KEY) === "dark" ? "dark" : "light");
   const [editing, setEditing] = useState(null);
+  // Hộp thoại xác nhận của app, thay cho window.confirm: hộp của trình duyệt là cửa sổ
+  // hệ thống, nút bấm theo ngôn ngữ của Windows chứ không theo app.
+  const [dialog, setDialog] = useState(null);
+  const ask = useCallback((opts) => new Promise((resolve) => setDialog({ ...opts, resolve })), []);
+  const answer = (ok) => {
+    dialog?.resolve(ok);
+    setDialog(null);
+  };
   const [excalidrawAPI, setExcalidrawAPI] = useState(null);
   liveAPI = excalidrawAPI;
   const requestedFilesRef = useRef(new Set());
@@ -434,25 +442,29 @@ export default function App() {
   );
 
   const removeDrawing = useCallback(
-    (name) => {
-      const ok = window.confirm(
-        `Move "${baseOf(name)}" to the trash?\n\nThe file goes to the drawings\\.trash folder, so you can still get it back.`,
-      );
+    async (name) => {
+      const ok = await ask({
+        title: `Move "${baseOf(name)}" to the trash?`,
+        message: "The file goes to the drawings/.trash folder, so you can still get it back.",
+        confirmLabel: "Move to trash",
+      });
       if (ok) trash((cur) => cur === name, () => api.trashDrawing(name));
     },
-    [trash],
+    [ask, trash],
   );
 
   const removeFolder = useCallback(
-    (path) => {
+    async (path) => {
       const count = drawings.filter((d) => isInside(d.name, path)).length;
-      const what = count ? ` and the ${count === 1 ? "drawing" : `${count} drawings`} in it` : "";
-      const ok = window.confirm(
-        `Move the folder "${baseOf(path)}"${what} to the trash?\n\nIt goes to the drawings\\.trash folder, so you can still get it back.`,
-      );
+      const inside = count === 1 ? "The drawing in it goes too. " : count ? `The ${count} drawings in it go too. ` : "";
+      const ok = await ask({
+        title: `Move the folder "${baseOf(path)}" to the trash?`,
+        message: `${inside}It goes to the drawings/.trash folder, so you can still get it back.`,
+        confirmLabel: "Move to trash",
+      });
       if (ok) trash((cur) => isInside(cur, path), () => api.trashFolder(path));
     },
-    [drawings, trash],
+    [ask, drawings, trash],
   );
 
   useEffect(() => {
@@ -903,6 +915,31 @@ export default function App() {
           />
         )}
       </main>
+
+      {dialog && (
+        <div
+          className="dialog-backdrop"
+          onPointerDown={(e) => e.target === e.currentTarget && answer(false)}
+          // Không để phím bấm lọt xuống Excalidraw (Delete sẽ xóa hình đang chọn).
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === "Escape") answer(false);
+          }}
+        >
+          <div className="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dialog-title">
+            <h2 id="dialog-title">{dialog.title}</h2>
+            <p>{dialog.message}</p>
+            <div className="dialog-actions">
+              <button className="secondary" onClick={() => answer(false)}>
+                Cancel
+              </button>
+              <button className="danger" autoFocus onClick={() => answer(true)}>
+                {dialog.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {error && (
         <div className="toast" role="alert">
