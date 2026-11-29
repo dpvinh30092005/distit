@@ -8,7 +8,8 @@ import {
   subscribe,
 } from "./youtube.js";
 
-// Bảng chỉnh phụ đề của video YouTube đang chọn: bật/tắt, dịch sang ngôn ngữ nào, cỡ chữ.
+// Bảng chỉnh phụ đề của một video YouTube: dịch sang ngôn ngữ nào, cỡ chữ. Bật/tắt là nút CC cạnh nó;
+// chọn ngôn ngữ hay cỡ chữ ở đây thì phụ đề tự bật.
 export default function SubtitlePanel({ iframe, className = "", style }) {
   const [, rerender] = useReducer((n) => n + 1, 0);
   useEffect(() => subscribe(rerender), []);
@@ -24,23 +25,18 @@ export default function SubtitlePanel({ iframe, className = "", style }) {
     .sort((a, b) => a.languageName.localeCompare(b.languageName));
 
   let note = null;
-  if (!info) note = "Only YouTube videos are supported.";
-  else if (settings.on && !caps) note = "Subtitles appear once the video is playing.";
-  else if (settings.on && caps && !source?.languageCode) note = "This video has no subtitles.";
+  if (!settings.on) note = "Subtitles are off. Pick a language or size to turn them on.";
+  else if (!caps) note = info?.state === 1 ? "No subtitles found for this video." : "Subtitles appear once the video is playing.";
+  else if (!source?.languageCode) note = "This video has no subtitles.";
 
   return (
-    <div className={`subs-panel ${className}`} style={style} role="dialog" aria-label="Subtitles">
-      <label className="subs-row">
-        <span>Subtitles</span>
-        <input
-          type="checkbox"
-          className="switch"
-          aria-label="Show subtitles"
-          checked={settings.on}
-          onChange={(e) => setSubtitleSettings({ on: e.target.checked })}
-        />
-      </label>
-
+    <div
+      className={`subs-panel ${className}`}
+      style={style}
+      role="dialog"
+      aria-label="Subtitle settings"
+      onPointerDown={(e) => e.stopPropagation()}
+    >
       <label className="subs-row subs-col">
         <span>Translate to</span>
         <select value={settings.lang} onChange={(e) => setSubtitleSettings({ lang: e.target.value, on: true })}>

@@ -1,6 +1,6 @@
-// Điều khiển phụ đề của video YouTube nhúng qua API nhúng chính thức của YouTube (iframe có
-// enablejsapi=1, Excalidraw đã bật sẵn). Chữ phụ đề vẫn do trình phát YouTube vẽ trong khung
-// video; app chỉ ra lệnh bật/tắt, chọn ngôn ngữ dịch tự động và cỡ chữ.
+// Điều khiển video YouTube nhúng qua API nhúng chính thức của YouTube (iframe có enablejsapi=1,
+// Excalidraw đã bật sẵn): phát/tạm dừng, âm lượng, và phụ đề. Chữ phụ đề vẫn do trình phát
+// YouTube vẽ trong khung video; app chỉ ra lệnh bật/tắt, chọn ngôn ngữ dịch tự động và cỡ chữ.
 //
 // Một lựa chọn dùng chung cho mọi video: bật rồi thì video nào phát cũng tự hiện phụ đề đã dịch.
 
@@ -104,11 +104,28 @@ function onMessage(e) {
     return;
   }
   const info = msg?.info;
-  if (msg?.event === "onReady" || msg?.event === "initialDelivery") p.ready = true;
-  if (msg?.event === "infoDelivery" && info && "playerState" in info && info.playerState !== p.state) {
-    p.state = info.playerState;
-    apply(p);
+  if (!p.ready && /^(onReady|initialDelivery|infoDelivery)$/.test(msg?.event)) {
+    p.ready = true;
     notify();
+  }
+  if ((msg?.event === "infoDelivery" || msg?.event === "initialDelivery") && info) {
+    // Thời gian phát cũng được gửi liên tục: chỉ vẽ lại khi trạng thái, tiếng hay âm lượng đổi.
+    if ("currentTime" in info) p.time = info.currentTime;
+    let changed = false;
+    if ("muted" in info && info.muted !== p.muted) {
+      p.muted = info.muted;
+      changed = true;
+    }
+    if ("volume" in info && info.volume !== p.volume) {
+      p.volume = info.volume;
+      changed = true;
+    }
+    if ("playerState" in info && info.playerState !== p.state) {
+      p.state = info.playerState;
+      apply(p);
+      changed = true;
+    }
+    if (changed) notify();
   }
   if (msg?.event === "apiInfoDelivery" && info?.captions) {
     p.captions = { ...p.captions, ...info.captions };
@@ -118,17 +135,40 @@ function onMessage(e) {
   }
 }
 
+// Trình phát trong iframe này (đăng ký mới nếu chưa có hoặc vừa đổi link); null nếu không phải YouTube.
+function playerOf(iframe) {
+  const win = iframe?.contentWindow;
+  if (!win || !isYouTube(iframe)) return null;
+  let p = players.get(win);
+  if (!p || p.src !== iframe.src) {
+    p = {
+      win,
+      iframe,
+      src: iframe.src,
+      ready: false,
+      state: -1,
+      muted: false,
+      volume: 100,
+      time: 0,
+      captions: null,
+      applied: null,
+      hello: 0,
+    };
+    players.set(win, p);
+  }
+  return p;
+}
+
 // Tìm các iframe YouTube mới (hoặc vừa đổi link) và đăng ký nghe trình phát trong đó.
 function scan() {
   const now = Date.now();
-  for (const iframe of document.querySelectorAll("iframe.excalidraw__embeddable")) {
-    const win = iframe.contentWindow;
-    if (!win || !isYouTube(iframe)) continue;
-    let p = players.get(win);
-    if (!p || p.src !== iframe.src) {
-      p = { win, iframe, src: iframe.src, ready: false, state: -1, captions: null, applied: null, hello: 0 };
-      players.set(win, p);
-    }
+  // Video trong bản vẽ, và video đang ghim nổi trên trang.
+  for (const iframe of document.querySelectorAll("iframe.excalidraw__embeddable, iframe.pinned-frame")) {
+    const known = players.get(iframe.contentWindow);
+    const p = playerOf(iframe);
+    if (!p) continue;
+    if (p !== known) notify();
+    const { win } = p;
     if (!p.ready && now - p.hello > 3000) {
       p.hello = now;
       try {
@@ -174,10 +214,66 @@ export function setSubtitleSettings(patch) {
   notify();
 }
 
-// Thông tin phụ đề của trình phát trong iframe này (null nếu không phải video YouTube).
+// Thông tin trình phát trong iframe này (null nếu không phải video YouTube). state: -1 chưa phát,
+// 0 hết, 1 đang phát, 2 tạm dừng, 3 đang tải, 5 đã sẵn sàng.
 export function playerInfo(iframe) {
-  const p = iframe && players.get(iframe.contentWindow);
-  return p ? { ready: p.ready, state: p.state, captions: p.captions } : null;
+  const p = iframe && playerOf(iframe);
+  return p ? { ready: p.ready, state: p.state, muted: p.muted, volume: p.volume, captions: p.captions } : null;
+}
+
+const isPlaying = (p) => p.state === 1 || p.state === 3;
+
+// Giây đang phát gần nhất mà trình phát báo về (0 nếu chưa biết).
+export const currentTime = (iframe) => (iframe && playerOf(iframe)?.time) || 0;
+
+// Gửi một lệnh bất kỳ của API nhúng YouTube (pauseVideo, seekTo…).
+export function command(iframe, func, args = []) {
+  const p = playerOf(iframe);
+  if (p) send(p, func, args);
+}
+
+// Phát hoặc tạm dừng. Đổi trạng thái ngay trên nút, trình phát báo lại sau.
+export function togglePlay(iframe) {
+  const p = playerOf(iframe);
+  if (!p) return;
+  const play = !isPlaying(p);
+  send(p, play ? "playVideo" : "pauseVideo");
+  p.state = play ? 1 : 2;
+  notify();
+}
+
+export function toggleMute(iframe) {
+  const p = playerOf(iframe);
+  if (!p) return;
+  const mute = !(p.muted || p.volume === 0);
+  if (!mute && p.volume === 0) setVolume(iframe, 50);
+  send(p, mute ? "mute" : "unMute");
+  p.muted = mute;
+  notify();
+}
+
+// Âm lượng 0–100. Kéo lên khỏi 0 thì tự bật tiếng lại.
+export function setVolume(iframe, volume) {
+  const p = playerOf(iframe);
+  if (!p) return;
+  send(p, "setVolume", [volume]);
+  p.volume = volume;
+  if (volume > 0 && p.muted) {
+    send(p, "unMute");
+    p.muted = false;
+  }
+  notify();
+}
+
+// Đặt âm lượng và tắt/bật tiếng cùng lúc (chuyển từ trình phát này sang trình phát kia).
+export function setAudio(iframe, { volume, muted }) {
+  const p = playerOf(iframe);
+  if (!p) return;
+  send(p, "setVolume", [volume]);
+  send(p, muted ? "mute" : "unMute");
+  p.volume = volume;
+  p.muted = muted;
+  notify();
 }
 
 export function subscribe(fn) {

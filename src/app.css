@@ -348,6 +348,7 @@ body,
 .footer-toggles {
   display: flex;
   gap: 6px;
+  margin-left: 6px;
 }
 
 /* Cửa sổ chưa rộng lắm: các nút chỉ còn biểu tượng, chữ xem ở tooltip. */
@@ -556,41 +557,89 @@ body,
   }
 }
 
-/* Nút chụp khung hình, nằm ngay dưới góc phải của video nhúng đang chọn. */
+/* Thanh nút của video đang chọn: một khối liền, nút phẳng bên trong. */
 .video-tools {
   position: fixed;
   z-index: 10;
   display: flex;
-  gap: 6px;
-  transform: translateX(-100%);
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: var(--panel);
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--border), 0 2px 8px rgb(0 0 0 / 12%);
 }
 
-.app button.video-snap {
+.video-controls {
+  position: relative;
   display: flex;
   align-items: center;
+  gap: 2px;
+}
+
+.app button.video-btn {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
   gap: 6px;
-  height: 32px;
-  padding: 0 12px;
+  width: 30px;
+  height: 30px;
+  padding: 0;
   color: var(--text);
   font-size: 0.8rem;
-  background: var(--panel);
+  white-space: nowrap;
+  background: none;
   border: none;
-  border-radius: 8px;
-  box-shadow: 0 0 0 1px var(--border), 0 2px 8px rgb(0 0 0 / 12%);
+  border-radius: 7px;
   cursor: pointer;
 }
 
-.app button.video-snap:hover,
-.app button.video-snap.active {
+.app button.video-btn.with-label {
+  width: auto;
+  padding: 0 10px;
+}
+
+/* Mũi tên mở cài đặt phụ đề dính vào nút CC bên trái nó. */
+.app button.video-btn.chevron {
+  width: 18px;
+  margin-left: -2px;
+}
+
+.app button.video-btn:hover {
+  background: var(--hover);
+}
+
+.app button.video-btn.active {
   color: var(--accent);
   background: var(--hover);
 }
 
-/* Bảng phụ đề, mở ngay dưới hai nút của video (hoặc lên trên nếu gần đáy cửa sổ). */
+.app button.video-btn[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.video-sep {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--border);
+}
+
+input[type="range"].video-volume {
+  width: 72px;
+  margin: 0 4px 0 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+/* Bảng phụ đề, mở ngay dưới thanh nút của video (hoặc lên trên nếu gần đáy cửa sổ). */
 .subs-panel {
   position: absolute;
   top: calc(100% + 8px);
-  right: 0;
+  left: 0;
   z-index: 1;
   display: flex;
   flex-direction: column;
@@ -664,39 +713,6 @@ body,
 .subs-panel.up {
   top: auto;
   bottom: calc(100% + 8px);
-}
-
-/* Công tắc bật/tắt dựng từ checkbox. */
-.subs-panel input.switch {
-  position: relative;
-  width: 34px;
-  height: 20px;
-  margin: 0;
-  background: var(--border);
-  border-radius: 10px;
-  cursor: pointer;
-  transition: background 0.15s;
-  appearance: none;
-}
-
-.subs-panel input.switch::after {
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 14px;
-  height: 14px;
-  background: #fff;
-  border-radius: 50%;
-  transition: transform 0.15s;
-  content: "";
-}
-
-.subs-panel input.switch:checked {
-  background: var(--accent);
-}
-
-.subs-panel input.switch:checked::after {
-  transform: translateX(14px);
 }
 
 .subs-note {
@@ -785,4 +801,103 @@ body,
 
 .app .dialog-actions button.danger:hover {
   background: #c02d35;
+}
+
+/* Video ghim: khung nổi cố định trên trang, kéo thanh trên để dời, góc dưới phải để đổi cỡ. */
+.pinned-video {
+  position: fixed;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--border), 0 8px 28px rgb(0 0 0 / 28%);
+}
+
+/* Thanh điều khiển đè lên mép trên video, ẩn đi cho gọn; rà chuột vào khung thì hiện. */
+.pinned-bar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  background: var(--panel);
+  border-radius: 10px 10px 0 0;
+  box-shadow: 0 1px 0 var(--border);
+  opacity: 0;
+  transform: translateY(-6px);
+  transition: opacity 0.15s, transform 0.15s;
+  pointer-events: none;
+  gap: 4px;
+  height: 38px;
+  padding: 0 4px 0 6px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.pinned-video.moving .pinned-bar {
+  cursor: grabbing;
+}
+
+.pinned-video.show .pinned-bar,
+.pinned-video:has(:focus-visible) .pinned-bar {
+  pointer-events: auto;
+  opacity: 1;
+  transform: none;
+}
+
+/* Đang chụp khung hình: giấu thanh và góc kéo cho khỏi lọt vào ảnh. */
+.pinned-video.snapping .pinned-bar,
+.pinned-video.snapping .pinned-resize {
+  visibility: hidden;
+}
+
+.pinned-resize {
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.pinned-video.show .pinned-resize {
+  opacity: 1;
+}
+
+.pinned-grip {
+  flex: none;
+  color: var(--muted, #888);
+}
+
+.pinned-space {
+  flex: 1;
+}
+
+.pinned-frame {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: 10px;
+  background: #000;
+}
+
+.pinned-catch {
+  position: absolute;
+  inset: 0;
+}
+
+/* Lúc kéo, iframe không được giành chuột. */
+.pinned-video.moving .pinned-frame {
+  pointer-events: none;
+}
+
+.pinned-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 18px;
+  height: 18px;
+  cursor: nwse-resize;
+  touch-action: none;
+  background: linear-gradient(135deg, transparent 50%, rgb(255 255 255 / 70%) 50% 60%, transparent 60% 70%, rgb(255 255 255 / 70%) 70% 80%, transparent 80%);
 }

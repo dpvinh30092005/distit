@@ -5,16 +5,20 @@ import {
   Footer,
   getSceneVersion,
   newElementWith,
+  restoreElements,
   serializeAsJSON,
   serializeLibraryAsJSON,
   useHandleLibrary,
 } from "@excalidraw/excalidraw";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import * as api from "./api.js";
 import { removeImageBackground } from "./removeBg.js";
 import { cropToDataURL, grabElement, grabScreen } from "./capture.js";
 import CaptureOverlay from "./CaptureOverlay.jsx";
-import SubtitlePanel from "./SubtitlePanel.jsx";
+import VideoBar from "./VideoBar.jsx";
+import IconButton, { VideoIcon } from "./IconButton.jsx";
+import PinnedVideo from "./PinnedVideo.jsx";
+import { getPinned, pin, pinnedFrame, subscribe as subscribePin, unpin } from "./pin.js";
 import { startYouTube } from "./youtube.js";
 import Sidebar, { ancestorsOf, baseOf, isInside, joinPath, parentOf } from "./Sidebar.jsx";
 
@@ -138,28 +142,40 @@ const store = {
 const libraryFiles = {};
 let liveAPI = null;
 
-// Bảng mở dưới hai nút của video nếu đủ chỗ, không thì mở lên trên; cao vừa chỗ trống.
-const panelPlace = (top) => {
-  const below = window.innerHeight - (top + 32 + 8) - 8;
-  const above = top - 8 - 8;
-  const up = below < 340 && above > below;
-  return { className: up ? "up" : "", style: { maxHeight: Math.max(160, up ? above : below) } };
-};
+// Link mà Excalidraw nhúng được thành video phát ngay trong bản vẽ.
+const VIDEO_LINK = /^https?:\/\/(www\.|m\.)?(youtube\.com\/(watch|embed|shorts|live)|youtu\.be\/|vimeo\.com\/|player\.vimeo\.com\/)/i;
+const isVideoLink = (url) => typeof url === "string" && VIDEO_LINK.test(url);
 
-// Excalidraw không cho lấy iframe theo id hình: chọn iframe nằm đúng chỗ của hình đó.
+const youtubeId = (url) =>
+  /(?:[?&]v=|youtu\.be\/|\/embed\/|\/shorts\/|\/live\/)([\w-]{11})/.exec(url || "")?.[1] || null;
+
+// Khung của hình có lọt vào vùng vẽ đang thấy không.
+const inArea = (spot, area) =>
+  spot.left < area.left + area.width &&
+  spot.left + spot.width > area.left &&
+  spot.top < area.top + area.height &&
+  spot.top + spot.height > area.top;
+
+// Excalidraw không cho lấy iframe theo id hình: chọn iframe phát đúng video của hình đó. Video
+// cuộn khuất thì iframe còn đó nhưng cỡ 0. Nhiều hình cùng một video, hay không phải YouTube,
+// thì xét thêm vị trí, và phải trùng chỗ: thà không có còn hơn điều khiển nhầm video khác.
 const iframeOf = (id) => {
   const el = liveAPI?.getSceneElements().find((e) => e.id === id);
   if (!el) return null;
+  const vid = youtubeId(el.link);
+  const all = [...document.querySelectorAll("iframe.excalidraw__embeddable")];
+  const same = vid ? all.filter((f) => youtubeId(f.src) === vid) : all;
+  if (vid && same.length === 1) return same[0];
   const s = liveAPI.getAppState();
-  const cx = s.offsetLeft + (el.x + el.width / 2 + s.scrollX) * s.zoom.value;
-  const cy = s.offsetTop + (el.y + el.height / 2 + s.scrollY) * s.zoom.value;
-  return (
-    [...document.querySelectorAll("iframe.excalidraw__embeddable")]
-      .map((f) => ({ f, r: f.getBoundingClientRect() }))
-      .filter(({ r }) => r.width > 0)
-      .map(({ f, r }) => ({ f, d: Math.hypot(r.left + r.width / 2 - cx, r.top + r.height / 2 - cy) }))
-      .sort((a, b) => a.d - b.d)[0]?.f || null
-  );
+  const z = s.zoom.value;
+  const cx = s.offsetLeft + (el.x + el.width / 2 + s.scrollX) * z;
+  const cy = s.offsetTop + (el.y + el.height / 2 + s.scrollY) * z;
+  const near = same
+    .map((f) => ({ f, r: f.getBoundingClientRect() }))
+    .filter(({ r }) => r.width > 0)
+    .map(({ f, r }) => ({ f, d: Math.hypot(r.left + r.width / 2 - cx, r.top + r.height / 2 - cy) }))
+    .sort((a, b) => a.d - b.d)[0];
+  return near && near.d < (Math.min(el.width, el.height) * z) / 2 ? near.f : null;
 };
 // Ô xem trước trong thư viện đọc ảnh từ biến này (xem scripts/patch-excalidraw.mjs).
 // Ảnh vừa thêm từ bản vẽ có thể chưa kịp vào libraryFiles nên tra thêm file của bản vẽ.
@@ -211,18 +227,21 @@ export default function App() {
   // Video nhúng (YouTube...) đang được chọn hoặc đang xem: vị trí trên màn hình để đặt nút
   // chụp khung hình ngay dưới nó. snapping = đang chụp (ẩn nút để không lọt vào ảnh).
   const [videoSpot, setVideoSpot] = useState(null);
+  // Video đang ghim nổi trên trang (hoặc null).
+  const pinned = useSyncExternalStore(subscribePin, getPinned);
   const videoKeyRef = useRef("");
+  // Link video (video đã thu gọn thành dòng link) đang được chọn: chỗ đặt nút "Show as video".
+  const [linkSpot, setLinkSpot] = useState(null);
+  const linkKeyRef = useRef("");
   const viewRef = useRef(null);
   const viewTimerRef = useRef(null);
   const [snapping, setSnapping] = useState(false);
-  // Bảng phụ đề đang mở cho video nào (id hình), null nếu đóng.
-  const [subsFor, setSubsFor] = useState(null);
   useEffect(() => startYouTube(), []);
-  useEffect(() => {
-    if (!videoSpot || videoSpot.id !== subsFor) setSubsFor(null);
-  }, [videoSpot, subsFor]);
   // Bảng thuộc tính bên trái của Excalidraw (màu, nét, độ mờ...): người dùng tự bật/tắt.
   const [propsOpen, setPropsOpen] = useState(() => store.get(PROPS_KEY) !== "hidden");
+  // Bảng đó lúc này có gì để hiện không (đang chọn hình hoặc cầm công cụ vẽ). Không thì ẩn luôn nút
+  // bật/tắt nó, kẻo bấm mà chẳng thấy gì đổi.
+  const [styleUseful, setStyleUseful] = useState(false);
   const [toolbarOpen, setToolbarOpen] = useState(() => store.get(TOOLBAR_KEY) !== "hidden");
   const [bgTask, setBgTask] = useState(null);
   const selectedImagesRef = useRef([]);
@@ -713,11 +732,14 @@ export default function App() {
       const activeId = appState.activeEmbeddable?.state === "active" ? appState.activeEmbeddable.element.id : null;
       const videoId = activeId || (selectedIds.length === 1 ? selectedIds[0] : null);
       const video = videoId && elements.find((e) => e.id === videoId);
+      const area = { left: appState.offsetLeft, top: appState.offsetTop, width: appState.width, height: appState.height };
       let spot = null;
       if (video && !video.isDeleted && (video.type === "embeddable" || video.type === "iframe")) {
         const z = appState.zoom.value;
         spot = {
           id: video.id,
+          link: video.link || null,
+          area,
           left: appState.offsetLeft + (video.x + appState.scrollX) * z,
           top: appState.offsetTop + (video.y + appState.scrollY) * z,
           width: video.width * z,
@@ -725,11 +747,41 @@ export default function App() {
         };
       }
       const videoKey = spot
-        ? [spot.id, Math.round(spot.left), Math.round(spot.top), Math.round(spot.width), Math.round(spot.height)].join()
+        ? [spot.id, spot.link, ...[spot.left, spot.top, spot.width, spot.height, ...Object.values(area)].map(Math.round)].join()
         : "";
       if (videoKey !== videoKeyRef.current) {
         videoKeyRef.current = videoKey;
         setVideoSpot(spot);
+      }
+      setStyleUseful(
+        !spot &&
+          (selectedIds.length > 0 ||
+            !!appState.editingTextElement ||
+            !["selection", "lasso", "hand", "eraser", "laser", "custom"].includes(appState.activeTool?.type)),
+      );
+      // Xoá video đang ghim khỏi bản vẽ thì khung ghim cũng đóng theo.
+      const pinnedId = getPinned()?.id;
+      if (pinnedId && elements.some((e) => e.id === pinnedId && e.isDeleted)) unpin(null);
+      // Một dòng link video đang được chọn (một mình): hiện nút đổi lại thành video.
+      const linkEl = !spot && selectedIds.length === 1 && elements.find((e) => e.id === selectedIds[0]);
+      let lspot = null;
+      if (linkEl && !linkEl.isDeleted && linkEl.type === "text" && (linkEl.customData?.video || isVideoLink(linkEl.link))) {
+        const z = appState.zoom.value;
+        lspot = {
+          id: linkEl.id,
+          video: isVideoLink(linkEl.link),
+          left: appState.offsetLeft + (linkEl.x + appState.scrollX) * z,
+          top: appState.offsetTop + (linkEl.y + linkEl.height + appState.scrollY) * z,
+          width: linkEl.width * z,
+          height: 0,
+        };
+        if (inArea(lspot, area)) lspot.areaLeft = area.left;
+        else lspot = null;
+      }
+      const linkKey = lspot ? [lspot.id, lspot.areaLeft, Math.round(lspot.left), Math.round(lspot.top)].join() : "";
+      if (linkKey !== linkKeyRef.current) {
+        linkKeyRef.current = linkKey;
+        setLinkSpot(lspot);
       }
       const crop = appState.croppingElementId || null;
       if (crop !== croppingRef.current) {
@@ -907,9 +959,9 @@ export default function App() {
   // Chụp khung hình đang hiện của video nhúng, đặt ảnh ngay bên phải video, cùng chiều rộng.
   const snapVideo = useCallback(async (id) => {
     const xapi = liveAPI;
-    const el = xapi?.getSceneElements().find((e) => e.id === id);
-    if (!el) return;
-    const frame = iframeOf(id);
+    if (!xapi) return;
+    // Đang ghim thì chụp khung ghim: video gốc đang dừng.
+    const frame = pinnedFrame(id) || iframeOf(id);
     if (!frame) {
       setError("Scroll the video into view first.");
       return;
@@ -929,11 +981,14 @@ export default function App() {
     const dataURL = cropToDataURL(canvas, { x: 0, y: 0, width: canvas.width, height: canvas.height });
     const fileId = `snap-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
     xapi.addFiles([{ id: fileId, dataURL, mimeType: dataURL.slice(5, dataURL.indexOf(";")), created: Date.now() }]);
-    const width = el.width;
+    // Khung ghim mà đang mở bản vẽ khác (không có video đó) thì đặt ảnh giữa khung nhìn.
+    const el = xapi.getSceneElements().find((e) => e.id === id);
+    const s = xapi.getAppState();
+    const width = el ? el.width : Math.min(480, s.width * 0.6) / s.zoom.value;
     const height = (canvas.height / canvas.width) * width;
     // Chụp nhiều lần thì ảnh sau xếp xuống dưới ảnh trước, không đè lên nhau.
-    const x = el.x + el.width + 40;
-    let y = el.y;
+    const x = el ? el.x + el.width + 40 : s.width / 2 / s.zoom.value - s.scrollX - width / 2;
+    let y = el ? el.y : s.height / 2 / s.zoom.value - s.scrollY - height / 2;
     const others = xapi.getSceneElements().filter((e) => e.x < x + width && e.x + e.width > x);
     for (let moved = true; moved; ) {
       moved = false;
@@ -945,10 +1000,63 @@ export default function App() {
       }
     }
     const [image] = convertToExcalidrawElements([{ type: "image", fileId, x, y, width, height }]);
-    xapi.setActiveTool({ type: "selection" });
+    // Giữ nguyên video đang chọn và công cụ đang cầm, để chụp tiếp hay vẽ tiếp được ngay.
     xapi.updateScene({
       elements: [...xapi.getSceneElementsIncludingDeleted(), image],
-      appState: { selectedElementIds: { [image.id]: true }, activeEmbeddable: null },
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    });
+  }, []);
+
+  // Thu video thành một dòng link (bấm vào để mở), giữ cỡ cũ để đổi lại sau. Đổi qua lại không
+  // làm mất gì: dòng link nằm đúng chỗ góc trên trái của video.
+  const videoToLink = useCallback(async (id) => {
+    const xapi = liveAPI;
+    const el = xapi?.getSceneElements().find((e) => e.id === id);
+    if (!el?.link) return;
+    if (getPinned()?.id === id) unpin(iframeOf(id));
+    const label = `▶ ${el.link}`;
+    // Font chữ tay chưa tải thì bề rộng đo ra thiếu và dòng link bị cắt đuôi.
+    await document.fonts.load("20px Excalifont", label).catch(() => {});
+    const fontSize = Math.round(Math.min(Math.max(el.width / 28, 20), 72));
+    const [text] = convertToExcalidrawElements([
+      {
+        type: "text",
+        x: el.x,
+        y: el.y,
+        text: label,
+        fontSize,
+        link: el.link,
+        strokeColor: el.strokeColor === "transparent" ? "#1e1e1e" : el.strokeColor,
+        groupIds: el.groupIds,
+        frameId: el.frameId,
+        customData: { video: { width: el.width, height: el.height } },
+      },
+    ]);
+    xapi.updateScene({
+      elements: xapi.getSceneElementsIncludingDeleted().flatMap((e) =>
+        e.id === id ? [newElementWith(e, { isDeleted: true }), text] : [e],
+      ),
+      appState: { selectedElementIds: { [text.id]: true }, activeEmbeddable: null },
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    });
+  }, []);
+
+  const linkToVideo = useCallback((id) => {
+    const xapi = liveAPI;
+    const el = xapi?.getSceneElements().find((e) => e.id === id);
+    if (!el?.link) return;
+    const size = el.customData?.video;
+    const width = size?.width > 0 ? size.width : 560;
+    const height = size?.height > 0 ? size.height : 315;
+    const [video] = restoreElements(
+      [{ type: "embeddable", x: el.x, y: el.y, width, height, link: el.link, groupIds: el.groupIds, frameId: el.frameId }],
+      null,
+    );
+    xapi.updateScene({
+      elements: xapi.getSceneElementsIncludingDeleted().flatMap((e) =>
+        e.id === id ? [newElementWith(e, { isDeleted: true }), video] : [e],
+      ),
+      appState: { selectedElementIds: { [video.id]: true } },
       captureUpdate: CaptureUpdateAction.IMMEDIATELY,
     });
   }, []);
@@ -1167,9 +1275,16 @@ export default function App() {
     ],
   );
 
-  const videoTop = videoSpot
-    ? Math.max(8, Math.min(videoSpot.top + videoSpot.height + 14, window.innerHeight - 48))
-    : 0;
+  const togglePin = (id) => {
+    if (getPinned()?.id === id) return unpin(iframeOf(id));
+    const frame = iframeOf(id);
+    try {
+      if (frame && getPinned()) unpin(iframeOf(getPinned().id));
+      pin(id, frame);
+    } catch (err) {
+      setError(err.message);
+    }
+  };
 
   return (
     <div className={`app ${theme} ${highlightOn ? "highlighting" : ""} ${propsOpen && !videoSpot ? "" : "props-hidden"} ${toolbarOpen ? "" : "toolbar-hidden"}`}>
@@ -1204,19 +1319,6 @@ export default function App() {
               <div className="footer-toggles">
               <button
                 className="props-toggle"
-                onClick={togglePropsPanel}
-                aria-pressed={propsOpen}
-                title={propsOpen ? "Hide the style panel (colors, stroke, opacity…)" : "Show the style panel"}
-              >
-                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-                  <rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
-                  <path d="M9 4v16" stroke="currentColor" strokeWidth="1.8" />
-                  {!propsOpen && <path d="m13 10 2 2-2 2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />}
-                  {propsOpen && <path d="m16 10-2 2 2 2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />}
-                </svg>
-              </button>
-              <button
-                className="props-toggle"
                 onClick={toggleToolbar}
                 aria-pressed={toolbarOpen}
                 title={toolbarOpen ? "Hide the drawing toolbar (shortcuts still work)" : "Show the drawing toolbar"}
@@ -1228,67 +1330,69 @@ export default function App() {
                   {!toolbarOpen && <path d="m10 13 2 2 2-2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />}
                 </svg>
               </button>
+              {styleUseful && (
+              <button
+                className="props-toggle"
+                onClick={togglePropsPanel}
+                aria-pressed={propsOpen}
+                title={propsOpen ? "Hide the style panel (colors, stroke, opacity…)" : "Show the style panel"}
+              >
+                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                  <rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
+                  <path d="M9 4v16" stroke="currentColor" strokeWidth="1.8" />
+                  {!propsOpen && <path d="m13 10 2 2-2 2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />}
+                  {propsOpen && <path d="m16 10-2 2 2 2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />}
+                </svg>
+              </button>
+              )}
               </div>
             </Footer>
           </Excalidraw>
         )}
-        {videoSpot && !snapping && (
+        {videoSpot && !snapping && inArea(videoSpot, videoSpot.area) && (videoSpot.link || iframeOf(videoSpot.id)) && (
+          <VideoBar
+            key={videoSpot.id}
+            spot={videoSpot}
+            pinned={pinned?.id === videoSpot.id}
+            canPin={isVideoLink(videoSpot.link)}
+            canLink={!!videoSpot.link}
+            getFrame={() => iframeOf(videoSpot.id)}
+            onSnap={() => snapVideo(videoSpot.id)}
+            onPin={() => togglePin(videoSpot.id)}
+            onLink={() => videoToLink(videoSpot.id)}
+          />
+        )}
+        {linkSpot && (
           <div
             className="video-tools"
             style={{
-              left: Math.max(260, Math.min(videoSpot.left + videoSpot.width, window.innerWidth - 8)),
-              top: videoTop,
+              // Bảng style đang mở ở mép trái (rộng khoảng 230px) thì đứng sang phải nó.
+              left: Math.max(linkSpot.areaLeft + (propsOpen ? 245 : 8), linkSpot.left),
+              top: Math.min(linkSpot.top + 12, window.innerHeight - 112),
             }}
-            // Không để nhấn chuột lọt xuống: Excalidraw sẽ bỏ chọn video, nút và bảng biến mất
-            // trước khi kịp có click.
             onPointerDown={(e) => e.stopPropagation()}
             onKeyDown={(e) => e.stopPropagation()}
           >
-          <button
-            className={`video-snap ${subsFor ? "active" : ""}`}
-            onPointerDown={(e) => {
-              if (e.button !== 0) return;
-              e.preventDefault();
-              setSubsFor((cur) => (cur ? null : videoSpot.id));
-            }}
-            aria-expanded={!!subsFor}
-            title="Subtitles: turn on, translate, change size"
-          >
-            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-              <rect x="3" y="5" width="18" height="14" rx="2.5" fill="none" stroke="currentColor" strokeWidth="1.8" />
-              <path
-                d="M10.5 10.2a2.2 2.2 0 1 0 0 3.6m6-3.6a2.2 2.2 0 1 0 0 3.6"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-              />
-            </svg>
-            Subtitles
-          </button>
-          <button
-            className="video-snap"
-            onPointerDown={(e) => {
-              if (e.button !== 0) return;
-              e.preventDefault();
-              snapVideo(videoSpot.id);
-            }}
-            title="Take a picture of the current video frame and put it next to the video"
-          >
-            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-              <path
-                d="M4 8a2 2 0 0 1 2-2h1.5l1.5-2h6l1.5 2H18a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinejoin="round"
-              />
-              <circle cx="12" cy="12.5" r="3.2" fill="none" stroke="currentColor" strokeWidth="1.8" />
-            </svg>
-            Snapshot
-          </button>
-          {subsFor && <SubtitlePanel iframe={iframeOf(subsFor)} {...panelPlace(videoTop)} />}
+            <IconButton
+              className="with-label"
+              label={linkSpot.video ? "Show as video" : "Show embed"}
+              title="Show this link as a playable frame in the drawing"
+              onPress={() => linkToVideo(linkSpot.id)}
+            >
+              <VideoIcon />
+              {linkSpot.video ? "Show as video" : "Show embed"}
+            </IconButton>
           </div>
+        )}
+        {pinned && (
+          // key theo link: đổi vị trí hay cỡ không làm tải lại video.
+          <PinnedVideo
+            key={pinned.src}
+            pin={pinned}
+            snapping={snapping}
+            onSnap={() => snapVideo(pinned.id)}
+            onClose={() => unpin(iframeOf(pinned.id))}
+          />
         )}
       </main>
 
