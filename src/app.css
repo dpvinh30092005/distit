@@ -166,6 +166,82 @@ body,
   outline: none;
 }
 
+/* Cây thư mục */
+.drawing-list button.folder-open {
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 6px 5px 2px;
+}
+
+.drawing-list .caret {
+  flex: 0 0 14px;
+  color: var(--muted);
+  transition: transform 0.12s;
+}
+
+.drawing-list .caret.expanded {
+  transform: rotate(90deg);
+}
+
+.drawing-list .folder-icon {
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+
+/* Thư mục đang đóng mà chứa bản vẽ đang mở: tô nhẹ để biết nó ở đâu. */
+.drawing-list li.folder.has-current .name {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.drawing-list li > .icon.shown {
+  opacity: 1;
+}
+
+/* Đích thả khi kéo bản vẽ/thư mục. */
+.drawing-list li.drop {
+  background: var(--active);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.drawing-list.drop {
+  box-shadow: inset 0 0 0 2px var(--accent);
+  border-radius: 6px;
+}
+
+.folder-menu {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  min-width: 160px;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 15%);
+}
+
+.app .folder-menu button {
+  padding: 7px 10px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.app .folder-menu button:hover {
+  background: var(--hover);
+}
+
+.app .folder-menu button:last-child {
+  color: var(--danger);
+}
+
+.sidebar-head .icon {
+  display: grid;
+  place-items: center;
+}
+
 .sidebar-foot {
   padding: 8px;
   overflow: hidden;
@@ -182,23 +258,210 @@ body,
   height: 100%;
 }
 
+/* Đang highlight thì ẩn bảng thuộc tính của Excalidraw: bảng của nút highlight đã có
+   màu, độ dày, độ đậm, còn mức Stroke width của Excalidraw (1/2/4) không khớp với bút này. */
+.app.highlighting .App-menu__left {
+  display: none;
+}
+
+.hl-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.app button.hl-size {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+}
+
+.app button.hl-size:hover {
+  background: var(--hover);
+}
+
+.app button.hl-size.on {
+  background: var(--active);
+  border-color: var(--accent);
+}
+
+.hl-size span {
+  flex: 1;
+  border-radius: 99px;
+}
+
+.hl-slider {
+  display: grid;
+  grid-template-columns: 44px 1fr 34px;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.hl-slider input {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.hl-slider output {
+  text-align: right;
+  color: var(--text);
+}
+
+.app button.swatch {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  background: var(--swatch);
+  border: 2px solid transparent;
+  border-radius: 50%;
+}
+
+.app button.swatch.on {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Người dùng tắt bảng thuộc tính bên trái của Excalidraw. */
+.app.props-hidden .App-menu__left {
+  display: none;
+}
+
+/* Thanh công cụ vẽ ở giữa phía trên (kèm dòng gợi ý dưới nó) trượt lên và ẩn đi. */
+.app .App-menu_top .shapes-section {
+  transition: opacity 0.15s, transform 0.15s, visibility 0.15s;
+}
+
+.app.toolbar-hidden .App-menu_top .shapes-section {
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(-12px);
+  pointer-events: none;
+}
+
+.footer-toggles {
+  display: flex;
+  gap: 6px;
+  margin-left: 6px;
+}
+
+/* Cửa sổ chưa rộng lắm: các nút chỉ còn biểu tượng, chữ xem ở tooltip. */
+@media (max-width: 1280px) {
+  .highlight-toggle .label,
+  .tool-btn .label {
+    display: none;
+  }
+}
+
+/* Màn hình khoanh vùng sau khi chụp. */
+.capture-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 24px 24px;
+  background: rgb(0 0 0 / 80%);
+  outline: none;
+}
+
+.capture-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 14px;
+  color: #fff;
+  font-size: 13px;
+  background: rgb(40 40 46 / 95%);
+  border-radius: 8px;
+}
+
+.capture-bar span {
+  margin-right: 6px;
+}
+
+.app .capture-bar button {
+  padding: 6px 12px;
+  background: rgb(255 255 255 / 12%);
+}
+
+.app .capture-bar button:hover {
+  background: rgb(255 255 255 / 22%);
+}
+
+.capture-stage {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  line-height: 0;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+.capture-stage img {
+  max-width: calc(100vw - 48px);
+  max-height: calc(100vh - 84px);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 30%);
+}
+
+.capture-box {
+  position: absolute;
+  border: 1.5px solid #fff;
+  box-shadow: 0 0 0 9999px rgb(0 0 0 / 45%);
+  pointer-events: none;
+}
+
+.capture-box span {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  padding: 2px 6px;
+  color: #fff;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  background: rgb(0 0 0 / 70%);
+  border-radius: 4px;
+}
+
+/* Màn hình hẹp: chỉ giữ chấm màu, chữ xem ở tooltip. */
+@media (max-width: 700px) {
+  .save-status .label {
+    display: none;
+  }
+}
+
+/* Góc trên phải: chữ "Saved" nhạt (không đóng khung), rồi cụm nút của app.
+   Màu, cỡ, bóng lấy đúng biến CSS của Excalidraw để giống nút Library, undo, zoom
+   (và tự đổi theo giao diện sáng/tối). */
+.top-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .save-status {
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 36px;
-  padding: 0 12px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 0.75rem;
+  letter-spacing: 0.4px;
   white-space: nowrap;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 8px;
 }
 
 .save-status .dot {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   background: #2f9e44;
   border-radius: 50%;
 }
@@ -216,101 +479,252 @@ body,
   background: var(--danger);
 }
 
-.top-right {
+.tool-group,
+.app button.props-toggle {
+  background: var(--color-surface-low);
+  border-radius: var(--border-radius-lg);
+  box-shadow: 0 0 0 1px var(--color-surface-lowest);
+}
+
+.tool-group {
   display: flex;
   align-items: center;
-  gap: 8px;
-}
-
-.app button.remove-bg {
-  height: 36px;
-  padding: 0 14px;
-  color: #fff;
-  font-size: 13px;
-  white-space: nowrap;
-  background: #6965db;
-  border-radius: 8px;
-}
-
-.app button.remove-bg:hover {
-  background: #5753c9;
-}
-
-.app button.remove-bg:disabled {
-  cursor: progress;
-  opacity: 0.85;
 }
 
 .highlighter {
   position: relative;
   display: flex;
-  align-items: center;
-  height: 36px;
-  padding: 0 4px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 8px;
 }
 
-.app button.highlight-toggle {
+.app .tool-group button.highlight-toggle,
+.app .tool-group button.tool-btn,
+.app button.props-toggle {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  height: 28px;
-  padding: 0 6px;
-  font-size: 13px;
+  min-width: var(--lg-button-size);
+  height: var(--lg-button-size);
+  padding: 0;
+  color: var(--color-on-surface);
+  font-size: 0.75rem;
   white-space: nowrap;
+  border-radius: var(--border-radius-lg);
 }
 
-.highlight-colors {
+.app .tool-group button svg,
+.app button.props-toggle svg {
+  width: var(--lg-icon-size);
+  height: var(--lg-icon-size);
+}
+
+.app .tool-group button:hover,
+.app button.props-toggle:hover {
+  background: var(--color-surface-high);
+}
+
+/* Nút đang bật (bút highlight, đang cắt ảnh): cùng màu với công cụ đang chọn của Excalidraw. */
+.highlighter.active button.highlight-toggle,
+.app .tool-group button.tool-btn.active {
+  color: var(--color-primary);
+  background: var(--color-surface-primary-container);
+}
+
+.app .tool-group button.tool-btn.busy {
+  padding: 0 10px;
+  cursor: progress;
+}
+
+.highlight-panel {
   position: absolute;
-  top: calc(100% + 6px);
+  top: calc(100% + 8px);
   right: 0;
   z-index: 10;
   display: flex;
-  gap: 6px;
-  padding: 6px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: 0 4px 12px rgb(0 0 0 / 12%);
-}
-
-.app button.highlight-toggle:hover {
-  background: var(--hover);
-}
-
-.highlighter.active button.highlight-toggle {
-  color: var(--accent);
-  background: var(--active);
-}
-
-.app button.swatch {
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  background: var(--swatch);
-  border: 2px solid transparent;
-  border-radius: 50%;
-}
-
-.app button.swatch.on {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
-/* Cửa sổ chưa rộng lắm: nút highlight chỉ còn biểu tượng, chữ xem ở tooltip. */
-@media (max-width: 1280px) {
-  .highlight-toggle .label {
-    display: none;
-  }
+  flex-direction: column;
+  gap: 8px;
+  width: 168px;
+  padding: 8px;
+  background: var(--island-bg-color);
+  border-radius: var(--border-radius-lg);
+  box-shadow: var(--shadow-island);
 }
 
 /* Màn hình hẹp: chỉ giữ chấm màu, chữ xem ở tooltip. */
-@media (max-width: 700px) {
+@media (max-width: 900px) {
   .save-status .label {
     display: none;
   }
+}
+
+/* Thanh nút của video đang chọn: một khối liền, nút phẳng bên trong. */
+.video-tools {
+  position: fixed;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: var(--panel);
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--border), 0 2px 8px rgb(0 0 0 / 12%);
+}
+
+.video-controls {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.app button.video-btn {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  color: var(--text);
+  font-size: 0.8rem;
+  white-space: nowrap;
+  background: none;
+  border: none;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.app button.video-btn.with-label {
+  width: auto;
+  padding: 0 10px;
+}
+
+/* Mũi tên mở cài đặt phụ đề dính vào nút CC bên trái nó. */
+.app button.video-btn.chevron {
+  width: 18px;
+  margin-left: -2px;
+}
+
+.app button.video-btn:hover {
+  background: var(--hover);
+}
+
+.app button.video-btn.active {
+  color: var(--accent);
+  background: var(--hover);
+}
+
+.app button.video-btn[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.video-sep {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--border);
+}
+
+input[type="range"].video-volume {
+  width: 72px;
+  margin: 0 4px 0 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+/* Bảng phụ đề, mở ngay dưới thanh nút của video (hoặc lên trên nếu gần đáy cửa sổ). */
+.subs-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 260px;
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+  padding: 14px;
+  color: var(--text);
+  font-size: 0.8rem;
+  background: var(--panel);
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--border), 0 8px 24px rgb(0 0 0 / 16%);
+}
+
+.subs-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.subs-col {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.subs-col > span {
+  color: var(--muted);
+}
+
+.subs-panel select {
+  height: 32px;
+  padding: 0 8px;
+  color: var(--text);
+  font: inherit;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.subs-sizes {
+  display: flex;
+  gap: 4px;
+}
+
+.app .subs-sizes button {
+  flex: 1;
+  height: 30px;
+  padding: 0;
+  color: var(--text);
+  font: inherit;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.app .subs-sizes button:hover {
+  background: var(--hover);
+}
+
+.app .subs-sizes button.active {
+  color: var(--accent);
+  background: var(--active);
+  border-color: transparent;
+}
+
+.subs-panel.up {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
+
+.subs-note {
+  margin: 0;
+  color: var(--accent);
+}
+
+.subs-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.4;
 }
 
 .toast {
@@ -329,4 +743,161 @@ body,
   border-radius: 8px;
   box-shadow: 0 4px 16px rgb(0 0 0 / 20%);
   transform: translateX(-50%);
+}
+
+/* Hộp thoại xác nhận của app (thay cho window.confirm). */
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgb(0 0 0 / 35%);
+}
+
+.dialog {
+  width: min(400px, 100%);
+  padding: 20px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 25%);
+}
+
+.dialog h2 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+
+.dialog p {
+  margin: 0 0 18px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.app .dialog-actions button {
+  padding: 7px 14px;
+  border: 1px solid var(--border);
+}
+
+.app .dialog-actions button.secondary:hover {
+  background: var(--hover);
+}
+
+.app .dialog-actions button.danger {
+  color: #fff;
+  background: #d9363e;
+  border-color: #d9363e;
+}
+
+.app .dialog-actions button.danger:hover {
+  background: #c02d35;
+}
+
+/* Video ghim: khung nổi cố định trên trang, kéo thanh trên để dời, góc dưới phải để đổi cỡ. */
+.pinned-video {
+  position: fixed;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--border), 0 8px 28px rgb(0 0 0 / 28%);
+}
+
+/* Thanh điều khiển đè lên mép trên video, ẩn đi cho gọn; rà chuột vào khung thì hiện. */
+.pinned-bar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  background: var(--panel);
+  border-radius: 10px 10px 0 0;
+  box-shadow: 0 1px 0 var(--border);
+  opacity: 0;
+  transform: translateY(-6px);
+  transition: opacity 0.15s, transform 0.15s;
+  pointer-events: none;
+  gap: 4px;
+  height: 38px;
+  padding: 0 4px 0 6px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.pinned-video.moving .pinned-bar {
+  cursor: grabbing;
+}
+
+.pinned-video.show .pinned-bar,
+.pinned-video:has(:focus-visible) .pinned-bar {
+  pointer-events: auto;
+  opacity: 1;
+  transform: none;
+}
+
+/* Đang chụp khung hình: giấu thanh và góc kéo cho khỏi lọt vào ảnh. */
+.pinned-video.snapping .pinned-bar,
+.pinned-video.snapping .pinned-resize {
+  visibility: hidden;
+}
+
+.pinned-resize {
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.pinned-video.show .pinned-resize {
+  opacity: 1;
+}
+
+.pinned-grip {
+  flex: none;
+  color: var(--muted, #888);
+}
+
+.pinned-space {
+  flex: 1;
+}
+
+.pinned-frame {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: 10px;
+  background: #000;
+}
+
+.pinned-catch {
+  position: absolute;
+  inset: 0;
+}
+
+/* Lúc kéo, iframe không được giành chuột. */
+.pinned-video.moving .pinned-frame {
+  pointer-events: none;
+}
+
+.pinned-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 18px;
+  height: 18px;
+  cursor: nwse-resize;
+  touch-action: none;
+  background: linear-gradient(135deg, transparent 50%, rgb(255 255 255 / 70%) 50% 60%, transparent 60% 70%, rgb(255 255 255 / 70%) 70% 80%, transparent 80%);
 }
