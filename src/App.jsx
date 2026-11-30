@@ -18,6 +18,10 @@ import CaptureOverlay from "./CaptureOverlay.jsx";
 import VideoBar from "./VideoBar.jsx";
 import IconButton, { VideoIcon } from "./IconButton.jsx";
 import PinnedVideo from "./PinnedVideo.jsx";
+import HistoryPanel from "./HistoryPanel.jsx";
+import Presenter from "./Presenter.jsx";
+import SlidesPanel from "./SlidesPanel.jsx";
+import { listSlides } from "./slides.js";
 import { getPinned, pin, pinnedFrame, subscribe as subscribePin, unpin } from "./pin.js";
 import { startYouTube } from "./youtube.js";
 import Sidebar, { ancestorsOf, baseOf, isInside, joinPath, parentOf } from "./Sidebar.jsx";
@@ -244,6 +248,12 @@ export default function App() {
   const [styleUseful, setStyleUseful] = useState(false);
   const [toolbarOpen, setToolbarOpen] = useState(() => store.get(TOOLBAR_KEY) !== "hidden");
   const [bgTask, setBgTask] = useState(null);
+  // Bảng slide, lịch sử phiên bản, và buổi trình chiếu đang chạy (hoặc null).
+  const [slidesOpen, setSlidesOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [show, setShow] = useState(null);
+  // Hình cần nhảy tới sau khi mở một bản vẽ từ kết quả tìm: { name, id }.
+  const focusRef = useRef(null);
   const selectedImagesRef = useRef([]);
   const bgBusyRef = useRef(false);
   // Bút highlight: highlightPrefs là màu, độ dày, độ đậm (nhớ qua các lần mở app).
@@ -356,6 +366,48 @@ export default function App() {
     [flush, reveal],
   );
 
+  // Đưa một hình vào giữa khung nhìn và chọn nó (chữ trong hình thì chọn hình chứa nó).
+  const focusElement = useCallback((id) => {
+    const all = liveAPI?.getSceneElements() || [];
+    const el = all.find((e) => e.id === id);
+    if (!el) return;
+    const target = all.find((e) => e.id === el.containerId) || el;
+    liveAPI.setActiveTool({ type: "selection" });
+    liveAPI.updateScene({
+      appState: { selectedElementIds: { [target.id]: true }, selectedGroupIds: {} },
+      captureUpdate: CaptureUpdateAction.NEVER,
+    });
+    liveAPI.scrollToContent([target], { fitToContent: true, minZoom: 0.3, maxZoom: 1 });
+  }, []);
+
+  // Mở kết quả tìm. Bản vẽ khác thì chờ nó hiện xong (effect bên dưới) rồi mới nhảy tới hình.
+  const openResult = useCallback(
+    async (name, id) => {
+      if (name === currentRef.current) {
+        if (id) focusElement(id);
+        return;
+      }
+      focusRef.current = id ? { name, id } : null;
+      await openDrawing(name);
+    },
+    [openDrawing, focusElement],
+  );
+
+  useEffect(() => {
+    const want = focusRef.current;
+    if (!want || !excalidrawAPI || want.name !== current) return;
+    // Excalidraw nạp bản vẽ sau khi gắn vào trang: thử lại vài nhịp cho tới khi thấy hình.
+    let tries = 0;
+    const timer = setInterval(() => {
+      const ready = !excalidrawAPI.getAppState().isLoading && excalidrawAPI.getSceneElements().some((e) => e.id === want.id);
+      if (!ready && ++tries < 40) return;
+      clearInterval(timer);
+      if (focusRef.current === want) focusRef.current = null;
+      if (ready) focusElement(want.id);
+    }, 100);
+    return () => clearInterval(timer);
+  }, [excalidrawAPI, scene, current, focusElement]);
+
   const createNew = useCallback(
     async (list, folder = "") => {
       try {
@@ -390,6 +442,32 @@ export default function App() {
     },
     [flush],
   );
+
+  // Thay bản vẽ đang mở bằng một bản cũ. Server giữ bản hiện tại thành một phiên bản trước.
+  const restoreVersion = useCallback(
+    async (at) => {
+      const name = currentRef.current;
+      await withSavesHeld(true, () => api.restoreVersion(name, at));
+      setHistoryOpen(false);
+      await openDrawing(name);
+      await refresh();
+    },
+    [withSavesHeld, openDrawing, refresh],
+  );
+
+  const toggleSlides = useCallback(() => {
+    setSlidesOpen((v) => !v);
+    // Bảng thư viện của Excalidraw cũng nằm mép phải.
+    liveAPI?.updateScene({ appState: { openSidebar: null }, captureUpdate: CaptureUpdateAction.NEVER });
+  }, []);
+
+  const present = useCallback((start) => {
+    const xapi = liveAPI;
+    if (!xapi) return;
+    const presented = { elements: xapi.getSceneElements(), appState: xapi.getAppState(), files: xapi.getFiles() };
+    const slides = listSlides(presented.elements);
+    if (slides.length) setShow({ slides, scene: presented, start, dark: themeRef.current === "dark" });
+  }, []);
 
   // Bản vẽ đang mở giờ nằm ở đường dẫn mới.
   const retarget = useCallback((name) => {
@@ -783,6 +861,7 @@ export default function App() {
         linkKeyRef.current = linkKey;
         setLinkSpot(lspot);
       }
+      if (appState.openSidebar) setSlidesOpen(false);
       const crop = appState.croppingElementId || null;
       if (crop !== croppingRef.current) {
         croppingRef.current = crop;
@@ -1104,10 +1183,15 @@ export default function App() {
     const hp = highlightPrefs;
     return (
       <div className="top-right">
-        <div className={`save-status ${status.kind}`} title={status.message || "Autosaves to this computer"}>
+        <button
+          className={`save-status ${status.kind}`}
+          onClick={() => setHistoryOpen(true)}
+          aria-label={`${label}. Open version history`}
+          title={status.message || "Autosaves to this computer. Click to see older versions."}
+        >
           <span className="dot" />
           <span className="label">{label}</span>
-        </div>
+        </button>
         {/* Các nút thêm của app gom vào một cụm, cùng kiểu với nút Library/undo của Excalidraw. */}
         <div className="tool-group">
         <div className={`highlighter ${highlightOn ? "active" : ""}`}>
@@ -1195,6 +1279,24 @@ export default function App() {
             <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" strokeWidth="1.8" />
           </svg>
         </button>
+        <button
+          className={`tool-btn ${slidesOpen ? "active" : ""}`}
+          aria-pressed={slidesOpen}
+          onClick={toggleSlides}
+          title="Slides: present or export to PDF and PowerPoint"
+          aria-label="Slides"
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+            <path
+              d="M3 4h18M5 4v11h14V4M12 15v3m-4 3 4-3 4 3"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </button>
         {(cropping || count === 1) && (
           <button
             className={`tool-btn ${cropping ? "active" : ""}`}
@@ -1242,6 +1344,8 @@ export default function App() {
     cropping,
     toggleCrop,
     startCapture,
+    slidesOpen,
+    toggleSlides,
     highlightOn,
     highlightPrefs,
     startHighlight,
@@ -1301,6 +1405,8 @@ export default function App() {
         editing={editing}
         setEditing={setEditing}
         actions={sidebarActions}
+        beforeSearch={flush}
+        onOpenResult={openResult}
       />
 
       <main className="canvas">
@@ -1394,7 +1500,30 @@ export default function App() {
             onClose={() => unpin(iframeOf(pinned.id))}
           />
         )}
+        {slidesOpen && excalidrawAPI && scene && (
+          <SlidesPanel
+            // Khác key của <Excalidraw> ở trên: hai phần tử cạnh nhau trùng key thì khung vẽ cũ không được gỡ.
+            key={`slides-${scene.id}`}
+            xapi={excalidrawAPI}
+            name={current ? baseOf(current) : "slides"}
+            onPresent={present}
+            onError={setError}
+            onClose={() => setSlidesOpen(false)}
+          />
+        )}
       </main>
+
+      {show && <Presenter {...show} onClose={() => setShow(null)} />}
+
+      {historyOpen && current && (
+        <HistoryPanel
+          key={current}
+          name={current}
+          title={baseOf(current)}
+          onRestore={restoreVersion}
+          onClose={() => setHistoryOpen(false)}
+        />
+      )}
 
       {shot && <CaptureOverlay shot={shot} onPick={insertCapture} onCancel={() => setShot(null)} />}
 

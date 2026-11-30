@@ -459,6 +459,20 @@ body,
   white-space: nowrap;
 }
 
+.app button.save-status {
+  padding: 4px 8px;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.app button.save-status.error {
+  color: var(--danger);
+}
+
+.app button.save-status:hover {
+  background: var(--hover);
+}
+
 .save-status .dot {
   width: 7px;
   height: 7px;
@@ -900,4 +914,387 @@ input[type="range"].video-volume {
   cursor: nwse-resize;
   touch-action: none;
   background: linear-gradient(135deg, transparent 50%, rgb(255 255 255 / 70%) 50% 60%, transparent 60% 70%, rgb(255 255 255 / 70%) 70% 80%, transparent 80%);
+}
+
+/* Ô tìm trong mọi bản vẽ và kết quả. */
+.search-box {
+  padding: 8px 8px 2px;
+}
+
+.search-box input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 6px 8px;
+  color: var(--text);
+  font: inherit;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.search-box input:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.search-results {
+  flex: 1;
+  padding: 6px;
+  overflow-y: auto;
+}
+
+.search-results p {
+  margin: 4px 8px 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.search-results section {
+  margin-bottom: 8px;
+}
+
+.app .search-results button {
+  display: block;
+  width: 100%;
+  padding: 5px 8px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.app .search-results button:hover {
+  background: var(--hover);
+}
+
+.app .search-results button.search-name {
+  font-weight: 600;
+}
+
+.app .search-results button.search-name.active {
+  background: var(--active);
+}
+
+.search-name small {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.app .search-results button.search-match {
+  padding-left: 16px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.search-match mark {
+  color: #1b1b1f;
+  background: #ffe066;
+  border-radius: 2px;
+}
+
+/* Bảng slide ở mép phải bản vẽ. */
+.slides-panel {
+  position: fixed;
+  top: 72px;
+  right: 16px;
+  bottom: 72px;
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  width: 232px;
+  background: var(--panel);
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--border), 0 2px 8px rgb(0 0 0 / 12%);
+}
+
+.slides-panel header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 8px 0 12px;
+}
+
+.slides-actions {
+  display: flex;
+  gap: 6px;
+  padding: 8px 12px;
+}
+
+.app .slides-actions button {
+  flex: 1;
+  padding: 6px 8px;
+  white-space: nowrap;
+  border: 1px solid var(--border);
+}
+
+.app .slides-actions button.primary {
+  border-color: transparent;
+}
+
+.app .slides-actions button:not(.primary):hover {
+  background: var(--hover);
+}
+
+.app .slides-panel button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.slides-hint,
+.slides-busy {
+  margin: 0;
+  padding: 0 12px 8px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.slides-busy {
+  padding: 6px 0;
+}
+
+.slides-list {
+  flex: 1;
+  margin: 0;
+  padding: 0 12px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.slides-list li {
+  margin-bottom: 8px;
+  border-radius: 8px;
+}
+
+.slides-list li.drop {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.app button.slide-thumb {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 116px;
+  padding: 0;
+  overflow: hidden;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.app button.slide-thumb:hover {
+  border-color: var(--accent);
+}
+
+.slide-thumb img {
+  width: 100%;
+  height: 114px;
+  object-fit: contain;
+}
+
+.slide-row {
+  display: flex;
+  align-items: center;
+}
+
+.slide-name {
+  flex: 1;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Lịch sử phiên bản. */
+.dialog.history {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(900px, 100%);
+  max-height: 100%;
+}
+
+.dialog.history header {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.history-body {
+  display: flex;
+  gap: 12px;
+  min-height: 0;
+  margin-bottom: 16px;
+}
+
+.history-list {
+  flex: 0 0 150px;
+  max-height: 60vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.app .history-list button {
+  width: 100%;
+  padding: 7px 8px;
+  text-align: left;
+}
+
+.app .history-list button:hover {
+  background: var(--hover);
+}
+
+.app .history-list button.active {
+  background: var(--active);
+}
+
+.history-preview {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-width: 0;
+  height: 60vh;
+  color: var(--muted);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.history-preview img {
+  max-width: 100%;
+  max-height: 60vh;
+}
+
+.dialog p.history-error {
+  color: var(--danger);
+}
+
+.app .dialog-actions button.primary:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@media (max-width: 600px) {
+  .history-body {
+    flex-direction: column;
+  }
+
+  .history-list {
+    flex-basis: auto;
+    max-height: 25vh;
+  }
+
+  .history-preview {
+    height: 35vh;
+  }
+
+  .history-preview img {
+    max-height: 35vh;
+  }
+}
+
+/* Trình chiếu. */
+.presenter {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  outline: none;
+}
+
+.presenter.idle:not(.laser) {
+  cursor: none;
+}
+
+.presenter.laser {
+  cursor: none;
+}
+
+.presenter-slide {
+  position: relative;
+  overflow: hidden;
+}
+
+.presenter-stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.presenter-stage {
+  width: 100%;
+  height: 100%;
+}
+
+.presenter-slide > a,
+.presenter-slide > iframe {
+  position: absolute;
+  border: 0;
+}
+
+.presenter-blank,
+.presenter-laser {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.presenter-blank {
+  background: #000;
+}
+
+.presenter-laser {
+  pointer-events: none;
+}
+
+.presenter-error {
+  position: absolute;
+  color: #d9363e;
+}
+
+.presenter-bar {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  color: #fff;
+  background: rgb(30 30 34 / 85%);
+  border-radius: 10px;
+  transform: translateX(-50%);
+  transition: opacity 0.2s;
+}
+
+.presenter.idle .presenter-bar:not(:focus-within, :hover) {
+  opacity: 0;
+}
+
+.presenter-bar span {
+  min-width: 52px;
+  font-size: 13px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.app .presenter-bar button {
+  min-width: 32px;
+  height: 32px;
+  padding: 0 8px;
+}
+
+.app .presenter-bar button:hover:not(:disabled),
+.app .presenter-bar button[aria-pressed="true"] {
+  background: rgb(255 255 255 / 18%);
+}
+
+.app .presenter-bar button:disabled {
+  opacity: 0.35;
+  cursor: default;
 }

@@ -29,3 +29,7 @@ export const loadLibrary = () => request("/api/library");
 export const saveLibrary = (body) => request("/api/library", json("PUT", body));
 export const loadLibraryFiles = () => request("/api/library-files");
 export const saveLibraryFile = (file) => request(`/api/library-files/${encodeURIComponent(file.id)}`, json("PUT", file));
+export const searchDrawings = (q, signal) => request(`/api/search?q=${encodeURIComponent(q)}`, { signal });
+export const listVersions = (name) => request(`${url(name)}/versions`);
+export const loadVersion = (name, at) => request(`${url(name)}/versions/${at}`);
+export const restoreVersion = (name, at) => request(`${url(name)}/versions/${at}/restore`, { method: "POST" });
