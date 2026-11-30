@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import SearchBox from "./SearchBox.jsx";
 
 // Bản vẽ và thư mục được gọi bằng đường dẫn tương đối dùng "/", ví dụ "DevOps/Kafka/Topic".
 export const parentOf = (p) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
@@ -97,6 +98,8 @@ export default function Sidebar({
   editing,
   setEditing,
   actions,
+  beforeSearch,
+  onOpenResult,
 }) {
   const tree = useMemo(() => buildTree(drawings, folders), [drawings, folders]);
   // Kéo thả: drag là thứ đang kéo, target là thư mục sẽ nhận ("" là gốc).
@@ -302,6 +305,7 @@ export default function Sidebar({
         )}
       </div>
       {open && (
+        <SearchBox current={current} beforeSearch={beforeSearch} onOpen={onOpenResult}>
         <ul
           className={`drawing-list ${target === "" ? "drop" : ""}`}
           onDragOver={(e) => {
@@ -320,6 +324,7 @@ export default function Sidebar({
         >
           {rows}
         </ul>
+        </SearchBox>
       )}
       {open && dir && (
         <div className="sidebar-foot" title={dir}>

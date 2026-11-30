@@ -24,6 +24,12 @@ Requires Node.js 20.19+ or 22.12+.
 - **Multiple drawings**: listed in the left sidebar. `+ New` creates one; click to open; double-click or ✎ to rename.
 - **Folders**: nest them as deep as you like (up to 10 levels). The folder button next to `+ New` adds one at the top level; the `⋯` button (or right-click) on a folder adds a drawing or a subfolder inside it, renames it or deletes it. Drag drawings and folders onto a folder to move them, or onto empty space in the list to move them to the top level. Folders are real folders under `drawings/`, so you can also organise them in File Explorer and reload the page.
 - **Delete** (✕ on a drawing, `Move to trash` on a folder): it is moved to `drawings/.trash/`, keeping its folder path, not erased. To restore it, move it back into `drawings/` and remove the timestamp from its name.
+- **Search**: the box above the list searches drawing names and all the text inside every drawing. Accents and case do not matter (`trao doi` finds `trao đổi`). Click a result to open the drawing at that text.
+- **Slides**: the slides button (top right) opens the slides panel. Select some shapes and click `+ Add slide`; each slide is an Excalidraw frame, so frames you already have are slides too. Drag slides or use the arrows to reorder them; ✕ removes the slide and keeps the shapes. A drawing without frames is one slide.
+- **Present**: `▶ Present` shows the slides full screen. `→`/`Space`/click goes forward, `←`/right-click goes back, `Home`/`End` jump, `L` is a laser pointer, `B` blanks the screen, `Esc` ends. Links are clickable and YouTube/Vimeo videos play on the slide (videos need an internet connection).
+- **Export to PDF or PowerPoint**: the buttons at the bottom of the slides panel. The files are made in the browser, nothing is uploaded. Each slide is an image with its links still clickable, so the text cannot be edited in PowerPoint.
+- **Version history**: click `Saved` (top right) to preview and restore older versions of a drawing. One is kept about every 5 minutes while you draw: all of them for 24 hours, then one a day, up to 50 per drawing. Restoring keeps the current drawing as a version first. They are compressed files in `drawings/.versions/` and follow the drawing when it is renamed, moved or deleted.
+- **Sharper images**: images are kept at up to 4096 px and 20 MB each (stock Excalidraw: 1440 px and 4 MB), also through `scripts/patch-excalidraw.mjs`. Drawings with many large photos get larger files.
 - **Shape library**: stored in `drawings/library.excalidrawlib` and shared by every drawing. Images can be added to it too; their data is kept in `drawings/library-files/`. Stock Excalidraw blocks images in the library, so `scripts/patch-excalidraw.mjs` patches it (runs automatically after `npm install` and before `npm run build`).
 - **Public libraries**: open the Library panel (book icon) and click `Browse libraries` to visit libraries.excalidraw.com. Click `Add to Excalidraw` on any library and it is downloaded into the shared library file above. Needs an internet connection.
 - **Highlighter**: click the marker button in the top-right corner to draw even, translucent strokes. The panel below it sets the color, the stroke size and the opacity, and remembers them. Size is measured on screen at the current zoom, so a 12px stroke looks 12px whether you are at 100% or 350%. Switching to any other tool turns it off and restores your normal pen.
@@ -47,6 +53,7 @@ Requires Node.js 20.19+ or 22.12+.
 | `PORT` | `5180` | Server port |
 | `HOST` | `127.0.0.1` | Set to `0.0.0.0` to allow other machines on your LAN |
 | `DRAWINGS_DIR` | `./drawings` | Where drawings are stored (e.g. point it at OneDrive for backups) |
+| `KEEP_VERSIONS` | `50` | How many older versions to keep per drawing; `0` turns version history off |
 
 There is no login. With `HOST=0.0.0.0`, anyone on your network can view and edit your drawings.
 
