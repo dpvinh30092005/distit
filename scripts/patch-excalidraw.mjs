@@ -3,6 +3,7 @@
 // App này tự lưu file ảnh của thư viện ở server (drawings/library-files), nên ta:
 //   1. bỏ "image" khỏi danh sách loại bị chặn,
 //   2. cho ô xem trước trong thư viện lấy ảnh từ window.__EXCALIDRAW_LIBRARY_FILES__.
+// Ngoài ra nâng giới hạn cỡ của ảnh được thêm vào.
 // Chạy tự động sau npm install và trước khi build. Chạy nhiều lần cũng không sao.
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -13,6 +14,17 @@ const dist = path.join(root, "node_modules/@excalidraw/excalidraw/dist");
 const FILES = "(typeof window!=='undefined'&&window.__EXCALIDRAW_LIBRARY_FILES__)||null";
 
 const patches = [
+  // Ảnh thêm vào bị thu về 1440px và tối đa 4MB. App lưu trên đĩa nên cho tới 4096px và 20MB.
+  {
+    file: "prod/chunk-K2UTITRG.js",
+    from: "OE=1440,AE=4*1024*1024",
+    to: "OE=4096,AE=20*1024*1024",
+  },
+  {
+    file: "dev/chunk-4FTI6OG3.js",
+    from: "var DEFAULT_MAX_IMAGE_WIDTH_OR_HEIGHT = 1440;\nvar MAX_ALLOWED_FILE_BYTES = 4 * 1024 * 1024;",
+    to: "var DEFAULT_MAX_IMAGE_WIDTH_OR_HEIGHT = 4096;\nvar MAX_ALLOWED_FILE_BYTES = 20 * 1024 * 1024;",
+  },
   {
     file: "prod/chunk-K2UTITRG.js",
     from: 'new Set(["iframe","embeddable","image"])',

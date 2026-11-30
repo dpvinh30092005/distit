@@ -14,7 +14,9 @@
     "@excalidraw/excalidraw": "^0.18.1",
     "@imgly/background-removal": "1.7.0",
     "express": "^5.3.0",
+    "jspdf": "^4.2.1",
     "onnxruntime-web": "1.21.0",
+    "pptxgenjs": "^4.0.1",
     "react": "^19.3.0",
     "react-dom": "^19.3.0"
   },

@@ -4,6 +4,8 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createSearch } from "./search.js";
+import { createVersions } from "./versions.js";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 5180;
@@ -17,6 +19,14 @@ const DIST_DIR = path.join(ROOT, "dist");
 const EXT = ".excalidraw";
 
 await mkdir(DRAWINGS_DIR, { recursive: true });
+
+const keepRaw = Number(process.env.KEEP_VERSIONS || 50);
+const versions = createVersions({
+  root: path.join(DRAWINGS_DIR, ".versions"),
+  trash: TRASH_DIR,
+  keep: Number.isInteger(keepRaw) && keepRaw >= 0 ? keepRaw : 50,
+  ext: EXT,
+});
 
 const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 
@@ -63,6 +73,15 @@ async function moveToTrash(src, rel, ext = "") {
   await mkdir(dest, { recursive: true });
   await rename(src, path.join(dest, `${baseOf(rel)} (${stamp()})${ext}`));
 }
+
+// Ghi ra file tạm rồi đổi tên, để mất điện giữa chừng không làm hỏng bản vẽ cũ.
+async function writeDrawing(file, text) {
+  const tmp = `${file}.${process.pid}.tmp`;
+  await writeFile(tmp, text, "utf8");
+  await rename(tmp, file);
+}
+
+const search = createSearch(fileOf);
 
 const app = express();
 app.use(express.json({ limit: "500mb" }));
@@ -121,11 +140,37 @@ app.put("/api/drawings/:name", async (req, res) => {
     // đến muộn sẽ báo lỗi thay vì tạo lại thư mục cũ.
     return res.status(404).json({ error: "The folder of this drawing no longer exists" });
   }
-  // Ghi ra file tạm rồi đổi tên, để mất điện giữa chừng không làm hỏng bản vẽ cũ.
-  const tmp = `${file}.${process.pid}.tmp`;
-  await writeFile(tmp, JSON.stringify(req.body, null, 2), "utf8");
-  await rename(tmp, file);
+  // Không giữ được bản cũ (ví dụ đầy đĩa) thì vẫn phải lưu bản mới.
+  await versions.save(req.drawing, file).catch((err) => console.error("Could not keep a version:", err.message));
+  await writeDrawing(file, JSON.stringify(req.body, null, 2));
   res.json({ ok: true, savedAt: Date.now() });
+});
+
+app.get("/api/drawings/:name/versions", async (req, res) => {
+  res.json({ versions: await versions.list(req.drawing) });
+});
+
+app.get("/api/drawings/:name/versions/:at", async (req, res) => {
+  const text = await versions.read(req.drawing, req.params.at);
+  if (text === null) return res.status(404).json({ error: "Version not found" });
+  res.type("json").send(text);
+});
+
+// Khôi phục bản cũ. Bản hiện tại được giữ lại trước, nên khôi phục nhầm vẫn quay lại được.
+app.post("/api/drawings/:name/versions/:at/restore", async (req, res) => {
+  const file = fileOf(req.drawing);
+  const text = await versions.read(req.drawing, req.params.at);
+  if (text === null || !existsSync(file)) return res.status(404).json({ error: "Version not found" });
+  await versions.save(req.drawing, file, true);
+  await writeDrawing(file, text);
+  res.json({ ok: true });
+});
+
+app.get("/api/search", async (req, res) => {
+  const out = { folders: [], drawings: [] };
+  await walk(DRAWINGS_DIR, "", out);
+  out.drawings.sort((a, b) => b.updatedAt - a.updatedAt);
+  res.json({ results: await search(String(req.query.q || ""), out.drawings) });
 });
 
 // Đổi tên hoặc chuyển bản vẽ sang thư mục khác: "to" là đường dẫn mới đầy đủ.
@@ -139,6 +184,7 @@ app.post("/api/drawings/:name/rename", async (req, res) => {
   }
   await mkdir(path.dirname(fileOf(to)), { recursive: true });
   await rename(from, fileOf(to));
+  await versions.moveDrawing(req.drawing, to);
   res.json({ ok: true, name: to });
 });
 
@@ -146,6 +192,7 @@ app.delete("/api/drawings/:name", async (req, res) => {
   const file = fileOf(req.drawing);
   if (!existsSync(file)) return res.status(404).json({ error: "Drawing not found" });
   await moveToTrash(file, req.drawing, EXT);
+  await versions.trashDrawing(req.drawing);
   res.json({ ok: true });
 });
 
@@ -172,6 +219,7 @@ app.post("/api/folders/:folder/rename", async (req, res) => {
   }
   await mkdir(path.dirname(dirOf(to)), { recursive: true });
   await rename(from, dirOf(to));
+  await versions.moveFolder(req.folder, to);
   res.json({ ok: true, path: to });
 });
 
@@ -179,6 +227,7 @@ app.delete("/api/folders/:folder", async (req, res) => {
   const dir = dirOf(req.folder);
   if (!existsSync(dir)) return res.status(404).json({ error: "Folder not found" });
   await moveToTrash(dir, req.folder);
+  await versions.trashFolder(req.folder);
   res.json({ ok: true });
 });
 
