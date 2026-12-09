@@ -13,7 +13,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import * as api from "./api.js";
 import { removeImageBackground } from "./removeBg.js";
-import { cropToDataURL, grabElement, grabScreen } from "./capture.js";
+import { canCaptureScreen, cropToDataURL, grabElement, grabScreen } from "./capture.js";
 import CaptureOverlay from "./CaptureOverlay.jsx";
 import VideoBar from "./VideoBar.jsx";
 import IconButton, { VideoIcon } from "./IconButton.jsx";
@@ -1267,6 +1267,7 @@ export default function App() {
             </div>
           )}
         </div>
+        {canCaptureScreen() && (
         <button className="tool-btn" onClick={startCapture} title="Capture part of your screen, a window or a tab">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
             <path
@@ -1279,6 +1280,7 @@ export default function App() {
             <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" strokeWidth="1.8" />
           </svg>
         </button>
+        )}
         <button
           className={`tool-btn ${slidesOpen ? "active" : ""}`}
           aria-pressed={slidesOpen}
@@ -1463,7 +1465,7 @@ export default function App() {
             canPin={isVideoLink(videoSpot.link)}
             canLink={!!videoSpot.link}
             getFrame={() => iframeOf(videoSpot.id)}
-            onSnap={() => snapVideo(videoSpot.id)}
+            onSnap={canCaptureScreen() ? () => snapVideo(videoSpot.id) : undefined}
             onPin={() => togglePin(videoSpot.id)}
             onLink={() => videoToLink(videoSpot.id)}
           />
@@ -1496,7 +1498,7 @@ export default function App() {
             key={pinned.src}
             pin={pinned}
             snapping={snapping}
-            onSnap={() => snapVideo(pinned.id)}
+            onSnap={canCaptureScreen() ? () => snapVideo(pinned.id) : undefined}
             onClose={() => unpin(iframeOf(pinned.id))}
           />
         )}

@@ -106,9 +106,11 @@ export default function VideoControls({ getFrame, onSnap, onPanel }) {
           </IconButton>
         </>
       )}
-      <IconButton label="Snapshot" title="Snapshot: put a picture of the current frame next to the video" onPress={onSnap}>
-        <CameraIcon />
-      </IconButton>
+      {onSnap && (
+        <IconButton label="Snapshot" title="Snapshot: put a picture of the current frame next to the video" onPress={onSnap}>
+          <CameraIcon />
+        </IconButton>
+      )}
       {panel && info && <SubtitlePanel iframe={iframe} {...panel} />}
     </div>
   );

@@ -4,7 +4,11 @@ A self-hosted drawing app built on [Excalidraw](https://github.com/excalidraw/ex
 
 ## Run
 
-On Windows, double-click `start.bat`. It installs packages and builds the app on first run, then opens `http://localhost:5180` in your browser. Keep the console window open while you draw; closing it stops the server.
+- **Windows**: double-click `start.bat`.
+- **macOS**: double-click `start.command` (the first time, right-click it and choose Open, because macOS blocks scripts downloaded from the internet). Or run `./start.sh` in Terminal.
+- **Linux**: run `./start.sh` in a terminal.
+
+The first run installs packages and builds the app, then opens `http://localhost:5180` in your browser. Keep the window open while you draw; closing it stops the server.
 
 Or from a terminal:
 
@@ -45,6 +49,12 @@ Requires Node.js 20.19+ or 22.12+.
 - **Remembers the view**: each drawing reopens at the scroll position and zoom you left it at, including after a page reload.
 - **Background removal**: select one or more images and click the background-removal button (magic wand, top right). It runs entirely in the browser, so images never leave your machine; `Ctrl+Z` restores the original. The first run downloads the model (about 100 MB, cached in `.cache/`); after that it works offline. Uses [@imgly/background-removal](https://github.com/imgly/background-removal-js), licensed AGPL-3.0: free for personal use, but if you run this app as a service for other people you must publish its source code.
 - **Compatible with excalidraw.com**: `.excalidraw` files open there and vice versa. Copy a file into `drawings/` and reload the page.
+
+## iPad and iPhone
+
+The server runs on a Windows, macOS or Linux computer; an iPad or iPhone on the same Wi-Fi uses it in Safari. Start the server with `HOST=0.0.0.0` (`set HOST=0.0.0.0` before `start.bat` on Windows, `HOST=0.0.0.0 ./start.sh` on macOS and Linux), then open `http://<the computer's IP>:5180` on the device. Anyone on that network can then edit your drawings.
+
+On a touch screen the rename and delete buttons in the list are always shown, and while presenting, tapping the left third of the screen goes back a slide and tapping anywhere else goes forward. Screen capture and video snapshots are hidden on iPad and iPhone, because Safari there cannot share the screen. Background removal works but needs a lot of memory and may fail on older devices. Moving drawings by dragging them in the list may not work on iPhone.
 
 ## Configuration (environment variables)
 

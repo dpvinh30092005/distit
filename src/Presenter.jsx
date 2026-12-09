@@ -133,6 +133,7 @@ export default function Presenter({ slides, scene, start, dark, onClose }) {
 
   // Thanh nút tự ẩn khi chuột đứng yên.
   const hideTimer = useRef(null);
+  const touched = useRef(false);
   const wake = () => {
     setBarShown(true);
     clearTimeout(hideTimer.current);
@@ -219,7 +220,12 @@ export default function Presenter({ slides, scene, start, dark, onClose }) {
         wake();
         if (laser) trail.current.push({ x: e.clientX, y: e.clientY, t: performance.now() });
       }}
-      onClick={() => go((i) => i + 1)}
+      // Màn hình cảm ứng không có chuột phải: chạm phần ba bên trái để lùi, chỗ khác để tới.
+      onPointerDown={(e) => {
+        touched.current = e.pointerType !== "mouse";
+        wake();
+      }}
+      onClick={(e) => go((i) => (touched.current && e.clientX < window.innerWidth / 3 ? i - 1 : i + 1))}
       onContextMenu={(e) => {
         e.preventDefault();
         go((i) => i - 1);
