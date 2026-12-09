@@ -6,6 +6,7 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/p
 import path from "node:path";
 import { promisify } from "node:util";
 import zlib from "node:zlib";
+import { sameEntry } from "./paths.js";
 
 const gzip = promisify(zlib.gzip);
 const gunzip = promisify(zlib.gunzip);
@@ -74,7 +75,7 @@ export function createVersions({ root, trash, keep, ext }) {
     try {
       if (from === to || !existsSync(from)) return;
       // Còn sót lịch sử của một bản vẽ cũ trùng tên (bị xóa ngoài app) thì dẹp sang thùng rác.
-      if (existsSync(to) && from.toLowerCase() !== to.toLowerCase()) await toTrash(to);
+      if (existsSync(to) && !(await sameEntry(from, to))) await toTrash(to);
       await mkdir(path.dirname(to), { recursive: true });
       await rename(from, to);
     } catch (err) {

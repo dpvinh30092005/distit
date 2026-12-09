@@ -1,3 +1,6 @@
+// Safari trên iPhone/iPad không chia sẻ được màn hình, nên ở đó không hiện các nút chụp.
+export const canCaptureScreen = () => typeof navigator !== "undefined" && !!navigator.mediaDevices?.getDisplayMedia;
+
 // Chụp một khung hình của màn hình, cửa sổ hoặc tab mà người dùng chọn trong hộp chọn của
 // trình duyệt. Chỉ lấy đúng một khung rồi tắt chia sẻ ngay, ảnh không gửi đi đâu.
 export async function grabScreen() {

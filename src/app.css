@@ -410,6 +410,7 @@ body,
 .capture-stage img {
   max-width: calc(100vw - 48px);
   max-height: calc(100vh - 84px);
+  max-height: calc(100dvh - 84px);
   box-shadow: 0 0 0 1px rgb(255 255 255 / 30%);
 }
 
@@ -661,6 +662,7 @@ input[type="range"].video-volume {
   box-sizing: border-box;
   width: 260px;
   max-height: calc(100vh - 120px);
+  max-height: calc(100dvh - 120px);
   overflow-y: auto;
   padding: 14px;
   color: var(--text);
@@ -1297,4 +1299,17 @@ input[type="range"].video-volume {
 .app .presenter-bar button:disabled {
   opacity: 0.35;
   cursor: default;
+}
+
+/* Màn hình cảm ứng (iPhone, iPad, máy tính bảng): không có rê chuột, nên những gì chỉ hiện
+   khi rê chuột thì hiện luôn. Thanh nút khi trình chiếu cũng không tự ẩn, vì chạm không
+   đánh thức được nó như chuột. */
+@media (hover: none) {
+  .drawing-list li > .icon {
+    opacity: 1;
+  }
+
+  .presenter.idle .presenter-bar:not(:focus-within, :hover) {
+    opacity: 1;
+  }
 }

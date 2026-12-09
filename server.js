@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { sameEntry } from "./paths.js";
 import { createSearch } from "./search.js";
 import { createVersions } from "./versions.js";
 
@@ -59,9 +60,15 @@ const parentOf = (rel) => (rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")
 const baseOf = (rel) => rel.slice(rel.lastIndexOf("/") + 1);
 const dirOf = (rel) => path.join(DRAWINGS_DIR, ...rel.split("/"));
 const fileOf = (rel) => dirOf(rel) + EXT;
-// Windows không phân biệt hoa thường: "A/b" và "a/B" là cùng một chỗ.
-const samePath = (a, b) => a.toLowerCase() === b.toLowerCase();
-const isInside = (child, parent) => child.toLowerCase().startsWith(parent.toLowerCase() + "/");
+// "to" đã có người ở chưa? Đổi tên chỉ khác hoa thường trên Windows/macOS thì "to" chính là
+// "from", không tính là trùng; trên Linux thì đó là hai bản vẽ khác nhau và phải chặn.
+const taken = async (from, to) => existsSync(to) && !(await sameEntry(from, to));
+// child nằm trong folder? Khác hoa thường chỉ tính là trong khi hệ điều hành coi là cùng chỗ.
+async function isInside(child, folder) {
+  const head = child.slice(0, folder.length);
+  if (child[folder.length] !== "/" || head.toLowerCase() !== folder.toLowerCase()) return false;
+  return head === folder || sameEntry(dirOf(head), dirOf(folder));
+}
 
 function stamp() {
   return new Date().toISOString().replace(/[:.]/g, "-");
@@ -179,7 +186,7 @@ app.post("/api/drawings/:name/rename", async (req, res) => {
   if (!to) return res.status(400).json({ error: "Invalid new name" });
   const from = fileOf(req.drawing);
   if (!existsSync(from)) return res.status(404).json({ error: "Drawing not found" });
-  if (!samePath(to, req.drawing) && existsSync(fileOf(to))) {
+  if (await taken(from, fileOf(to))) {
     return res.status(409).json({ error: "A drawing with that name already exists there" });
   }
   await mkdir(path.dirname(fileOf(to)), { recursive: true });
@@ -211,10 +218,10 @@ app.post("/api/folders/:folder/rename", async (req, res) => {
   if (!existsSync(from) || !(await stat(from)).isDirectory()) {
     return res.status(404).json({ error: "Folder not found" });
   }
-  if (isInside(to, req.folder)) {
+  if (await isInside(to, req.folder)) {
     return res.status(400).json({ error: "Cannot move a folder into itself" });
   }
-  if (!samePath(to, req.folder) && existsSync(dirOf(to))) {
+  if (await taken(from, dirOf(to))) {
     return res.status(409).json({ error: "A folder with that name already exists there" });
   }
   await mkdir(path.dirname(dirOf(to)), { recursive: true });

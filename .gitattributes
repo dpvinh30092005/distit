@@ -1,0 +1,12 @@
+# One line ending for every system. Shell scripts break with CRLF on Linux and macOS,
+# and the Windows launcher wants CRLF.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.sh text eol=lf
+*.command text eol=lf
+
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff2 binary
+*.wasm binary
