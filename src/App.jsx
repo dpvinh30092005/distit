@@ -1470,12 +1470,17 @@ export default function App() {
                   {!toolbarOpen && <path d="m10 13 2 2 2-2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />}
                 </svg>
               </button>
-              {styleUseful && (
+              </div>
+            </Footer>
+            {styleUseful && !highlightOn && !videoSpot && (
+              // Nút ẩn/hiện bảng chỉnh sửa nằm ngay cạnh nút menu, phía trên bảng đó: bật tắt ở đâu
+              // thì thấy kết quả ở đó, không phải tìm xuống thanh dưới cùng.
               <button
-                className="props-toggle"
+                className={`props-toggle props-toggle-top ${propsOpen ? "on" : ""}`}
                 onClick={togglePropsPanel}
                 aria-pressed={propsOpen}
-                title={propsOpen ? "Hide the style panel (colors, stroke, opacity…)" : "Show the style panel"}
+                aria-label={propsOpen ? "Hide the style panel" : "Show the style panel"}
+                title={propsOpen ? "Hide the style panel (colors, stroke, opacity…)" : "Show the style panel (colors, stroke, opacity…)"}
               >
                 <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
                   <rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
@@ -1484,9 +1489,7 @@ export default function App() {
                   {propsOpen && <path d="m16 10-2 2 2 2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />}
                 </svg>
               </button>
-              )}
-              </div>
-            </Footer>
+            )}
           </Excalidraw>
         )}
         {videoSpot && !snapping && inArea(videoSpot, videoSpot.area) && (videoSpot.link || iframeOf(videoSpot.id)) && (

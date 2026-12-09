@@ -253,9 +253,27 @@ body,
 }
 
 .canvas {
+  position: relative;
   flex: 1;
   min-width: 0;
   height: 100%;
+}
+
+/* Nút ẩn/hiện bảng chỉnh sửa: ngay bên phải nút menu (≡), trên đầu bảng chỉnh sửa. */
+.app button.props-toggle-top {
+  position: absolute;
+  top: 16px;
+  left: calc(16px + var(--lg-button-size, 2.25rem) + 8px);
+  z-index: 4;
+}
+
+.app button.props-toggle-top.on {
+  color: var(--color-primary);
+}
+
+/* Điện thoại: Excalidraw không có bảng bên trái mà mở bảng chỉnh sửa từ thanh dưới. */
+.canvas:has(.excalidraw--mobile) .props-toggle-top {
+  display: none;
 }
 
 /* Đang highlight thì ẩn bảng thuộc tính của Excalidraw: bảng của nút highlight đã có
