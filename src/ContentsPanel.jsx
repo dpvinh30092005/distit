@@ -143,21 +143,28 @@ function ListIcon() {
 
 // Mục lục ở mép phải bản vẽ: thêm hình đang chọn, chia cấp, đánh số, bấm để bay tới.
 export default function ContentsPanel({ xapi, onClose, onError }) {
-  const [entries, setEntries] = useState(() => listEntries(xapi.getSceneElements()));
+  const [entries, setEntries] = useState([]);
   const [active, setActive] = useState(null);
   const [pick, setPick] = useState(null);
   const [freeFrames, setFreeFrames] = useState([]);
   const [collapsed, setCollapsed] = useState(() => new Set());
   const [editing, setEditing] = useState(null);
+  // Đang kéo: { i, x, y } (i = vị trí mục trong danh sách). Chỗ sẽ thả: { j, kind, gap, level }.
   const [drag, setDrag] = useState(null);
-  const [drop, setDrop] = useState(null); // { i, after }
+  const [drop, setDrop] = useState(null);
   const [pulse, setPulse] = useState(null);
   const [fresh, setFresh] = useState(null);
   // Màn hình hẹp (điện thoại): bảng che gần hết bản vẽ, nên bấm một mục thì bảng trượt đi
   // cho thấy chỗ vừa tới, rồi tự đóng.
   const [away, setAway] = useState(false);
+  // Bản vẽ vừa mở còn đang nạp: chưa nói "chưa có mục nào" vội, chờ bản vẽ báo đổi lần đầu.
+  const [ready, setReady] = useState(false);
   const entriesRef = useRef(entries);
   entriesRef.current = entries;
+  const collapsedRef = useRef(collapsed);
+  collapsedRef.current = collapsed;
+  // Vừa kéo xong thì cú click đi kèm không tính là bấm để bay tới mục.
+  const justDragged = useRef(false);
   const listRef = useRef(null);
   const panelRef = useRef(null);
   const stopFly = useRef(() => {});
@@ -173,7 +180,9 @@ export default function ContentsPanel({ xapi, onClose, onError }) {
   // Theo dõi bản vẽ và khung nhìn, gom các lần đổi trong một khung hình làm một.
   useEffect(() => {
     let raf = 0;
-    let sig = "";
+    // null: chưa đọc lần nào, nên lần đọc đầu luôn ghi lại danh sách, kể cả khi bản vẽ mới
+    // không có mục nào (chuỗi rỗng). Không thì mục lục của bản vẽ trước nằm lại.
+    let sig = null;
     const read = () => {
       raf = 0;
       const elements = xapi.getSceneElements();
@@ -202,7 +211,10 @@ export default function ContentsPanel({ xapi, onClose, onError }) {
       later();
     };
     read();
-    const offChange = xapi.onChange(later);
+    const offChange = xapi.onChange(() => {
+      setReady(true);
+      later();
+    });
     const offScroll = xapi.onScrollChange(scrolled);
     return () => {
       cancelAnimationFrame(raf);
@@ -316,15 +328,126 @@ export default function ContentsPanel({ xapi, onClose, onError }) {
     save(entries, levels);
   };
 
-  // Chuyển một mục (kèm mục con) tới khe gap (0..n, tính trên danh sách cũ).
-  const moveTo = (i, gap) => {
-    const [a, b] = blockOf(entries, i);
-    if (gap >= a && gap <= b) return;
-    const block = entries.slice(a, b);
-    const rest = [...entries.slice(0, a), ...entries.slice(b)];
+  // Chuyển một mục (kèm mục con) tới khe gap (0..n), đặt nó ở cấp level; các mục con giữ nguyên
+  // khoảng cách cấp với nó. list: danh sách mới nhất, đọc thẳng từ bản vẽ.
+  const moveTo = (i, gap, level, list = entries) => {
+    const [a, b] = blockOf(list, i);
+    if (gap > a && gap < b) return;
+    const block = list.slice(a, b);
+    const by = (level ?? list[i].level) - list[i].level;
+    if ((gap === a || gap === b) && !by) return;
+    const levels = Object.fromEntries(block.map((e) => [e.id, Math.max(1, Math.min(e.level + by, MAX_LEVEL))]));
+    const rest = [...list.slice(0, a), ...list.slice(b)];
     const at = gap > a ? gap - block.length : gap;
     rest.splice(at, 0, ...block);
-    save(rest);
+    save(rest, levels);
+  };
+
+  // Thả mục id vào chỗ spot. Tính lại vị trí trên danh sách đọc ngay lúc thả, theo id chứ không
+  // theo số thứ tự lúc bắt đầu kéo, để không ghi đè một thay đổi vừa xảy ra.
+  const dropMove = (id, spot) => {
+    const list = listEntries(xapi.getSceneElements());
+    const i = list.findIndex((e) => e.id === id);
+    const j = list.findIndex((e) => e.id === spot.target);
+    if (i < 0 || j < 0) return;
+    const [a, b] = blockOf(list, i);
+    if (j >= a && j < b) return;
+    const gap = spot.kind === "before" ? j : spot.kind === "first" ? j + 1 : blockOf(list, j)[1];
+    moveTo(i, gap, spot.level, list);
+  };
+
+  // Chỗ thả khi con trỏ ở (x, y), kiểu Notion: nửa giữa một mục = thành mục con của nó; mép trên
+  // hay mép dưới = chen trước hay sau nó, cùng cấp; ở mép dưới kéo sang trái thì lùi ra cấp ngoài.
+  const dropAt = (from, x, y) => {
+    const list = entriesRef.current;
+    const rows = [...(listRef.current?.querySelectorAll(".toc-row[data-index]") || [])];
+    if (!rows.length) return null;
+    let row = rows.find((r) => y < r.getBoundingClientRect().bottom) || rows.at(-1);
+    const j = Number(row.dataset.index);
+    const r = row.getBoundingClientRect();
+    const [a, b] = blockOf(list, from);
+    if (j >= a && j < b) return null; // không thả vào chính nó hay mục con của nó
+    const t = list[j];
+    const open = !collapsedRef.current.has(t.id);
+    const k = (y - r.top) / r.height;
+    const canNest = t.level < MAX_LEVEL;
+    const at = { j, target: t.id };
+    if (k < 0.28) return { ...at, kind: "before", level: t.level };
+    if (k <= 0.72 && canNest) return { ...at, kind: "into", level: t.level + 1 };
+    if (t.hasChildren && open) return { ...at, kind: "first", level: t.level + 1 };
+    // Mép dưới: lùi ra ngoài theo chiều ngang của con trỏ, sâu nhất là cấp của mục đó.
+    const left = listRef.current.getBoundingClientRect().left + 8 + 18;
+    const byX = Math.floor((x - left) / 16) + 1;
+    return { ...at, kind: "after", level: Math.max(1, Math.min(byX, t.level)) };
+  };
+
+  // Kéo bằng chuột: nhấn rồi rê quá 4px. Cảm ứng: giữ yên khoảng nửa giây rồi kéo, để vuốt vẫn cuộn được.
+  const startDrag = (e, i) => {
+    if (e.button !== 0 || editing) return;
+    const id = entries[i].id;
+    if (e.target.closest(".toc-tools, .toc-twist, input")) return;
+    const touch = e.pointerType !== "mouse";
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    let on = false;
+    let spot = null;
+    let timer = 0;
+    const begin = (x, y) => {
+      on = true;
+      justDragged.current = true;
+      setDrag({ i, x, y });
+      if (touch) navigator.vibrate?.(10);
+    };
+    const move = (ev) => {
+      const far = Math.hypot(ev.clientX - x0, ev.clientY - y0);
+      if (!on) {
+        if (touch) {
+          if (far > 8) stop(); // vuốt để cuộn
+          return;
+        }
+        if (far < 4) return;
+        begin(ev.clientX, ev.clientY);
+      }
+      // Gần mép trên/dưới danh sách thì tự cuộn.
+      const box = listRef.current?.getBoundingClientRect();
+      if (box && ev.clientY < box.top + 24) listRef.current.scrollTop -= 8;
+      if (box && ev.clientY > box.bottom - 24) listRef.current.scrollTop += 8;
+      spot = dropAt(i, ev.clientX, ev.clientY);
+      setDrag({ i, x: ev.clientX, y: ev.clientY });
+      setDrop(spot);
+    };
+    const noScroll = (ev) => {
+      if (on) ev.preventDefault();
+    };
+    const stop = () => {
+      clearTimeout(timer);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", stop);
+      window.removeEventListener("keydown", esc, true);
+      window.removeEventListener("touchmove", noScroll);
+      setDrag(null);
+      setDrop(null);
+      // Cú click sinh ra ngay sau khi thả thì bỏ qua.
+      setTimeout(() => (justDragged.current = false), 0);
+    };
+    const up = () => {
+      const s = on && spot;
+      stop();
+      if (s) dropMove(id, s);
+    };
+    const esc = (ev) => {
+      if (ev.key !== "Escape") return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      stop();
+    };
+    if (touch) timer = setTimeout(() => begin(x0, y0), 450);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", stop);
+    window.addEventListener("keydown", esc, true);
+    window.addEventListener("touchmove", noScroll, { passive: false });
   };
 
   const moveUp = (i) => {
@@ -388,7 +511,7 @@ export default function ContentsPanel({ xapi, onClose, onError }) {
   return (
     <section
       ref={panelRef}
-      className={`slides-panel contents-panel ${away ? "away" : ""}`}
+      className={`slides-panel contents-panel ${away ? "away" : ""} ${drag ? "is-dragging" : ""}`}
       aria-label="Contents"
       onPointerDown={(e) => e.stopPropagation()}
       onWheel={(e) => e.stopPropagation()}
@@ -424,7 +547,9 @@ export default function ContentsPanel({ xapi, onClose, onError }) {
         </button>
       </div>
 
-      {entries.length === 0 ? (
+      {entries.length === 0 && !ready ? (
+        <div className="toc-list" aria-busy="true" />
+      ) : entries.length === 0 ? (
         <div className="toc-empty">
           <ListIcon />
           <p>
@@ -447,9 +572,18 @@ export default function ContentsPanel({ xapi, onClose, onError }) {
               `lvl-${entry.level}`,
               shownActive === entry.id ? "active" : "",
               fresh === entry.id ? "fresh" : "",
-              drag === i ? "dragging" : "",
-              drop?.i === i ? (drop.after ? "drop-after" : "drop-before") : "",
+              drag?.i === i ? "dragging" : "",
+              drop?.j === i && drop.kind === "into" ? "drop-into" : "",
             ].join(" ");
+            // Vạch báo chỗ thả: thụt vào đúng cấp mà mục sẽ nằm.
+            const line =
+              drop && drop.kind !== "into" && drop.j === i ? (
+                <span
+                  className={`toc-drop-line ${drop.kind === "before" ? "before" : "after"}`}
+                  style={{ left: 8 + (drop.level - 1) * 16 + 18 }}
+                  aria-hidden="true"
+                />
+              ) : null;
             return (
               <li
                 key={entry.id}
@@ -460,33 +594,10 @@ export default function ContentsPanel({ xapi, onClose, onError }) {
                 aria-level={entry.level}
                 aria-expanded={entry.hasChildren ? isOpen : undefined}
                 aria-current={shownActive === entry.id ? "location" : undefined}
-                draggable={editing !== entry.id}
-                onDragStart={(e) => {
-                  e.dataTransfer.setData("application/x-distit-toc", entry.id);
-                  e.dataTransfer.effectAllowed = "move";
-                  setDrag(i);
-                }}
-                onDragOver={(e) => {
-                  if (drag === null) return;
-                  e.preventDefault();
-                  const r = e.currentTarget.getBoundingClientRect();
-                  const after = e.clientY > r.top + r.height / 2;
-                  if (drop?.i !== i || drop?.after !== after) setDrop({ i, after });
-                }}
-                onDrop={(e) => {
-                  if (drag === null) return;
-                  e.preventDefault();
-                  // Thả dưới một mục đang thu gọn thì xuống sau cả các mục con ẩn của nó.
-                  const gap = drop?.after ? (isOpen ? i + 1 : blockOf(entries, i)[1]) : i;
-                  moveTo(drag, gap);
-                  setDrag(null);
-                  setDrop(null);
-                }}
-                onDragEnd={() => {
-                  setDrag(null);
-                  setDrop(null);
-                }}
+                data-index={i}
+                onPointerDown={(e) => startDrag(e, i)}
               >
+                {line}
                 {entry.hasChildren ? (
                   <button
                     className={`toc-twist ${isOpen ? "open" : ""}`}
@@ -528,10 +639,10 @@ export default function ContentsPanel({ xapi, onClose, onError }) {
                 ) : (
                   <button
                     className="toc-link"
-                    onClick={() => jump(entry)}
+                    onClick={() => !justDragged.current && jump(entry)}
                     onDoubleClick={() => setEditing(entry.id)}
                     onKeyDown={(e) => onRowKey(e, i)}
-                    title={`${entry.title}\nClick to go there, double-click to rename, drag to move`}
+                    title={`${entry.title}\nClick to go there · double-click to rename · drag onto another section to nest it`}
                   >
                     <span className="toc-num">{entry.number}</span>
                     <span className="toc-title">{entry.title}</span>
@@ -539,24 +650,6 @@ export default function ContentsPanel({ xapi, onClose, onError }) {
                 )}
                 {editing !== entry.id && (
                   <span className="toc-tools">
-                    <button
-                      className="icon"
-                      disabled={entry.level <= 1}
-                      onClick={() => shift(i, -1)}
-                      title="Raise one level (Alt+←)"
-                      aria-label={`Raise ${entry.title} one level`}
-                    >
-                      ‹
-                    </button>
-                    <button
-                      className="icon"
-                      disabled={i === 0 || entry.level > entries[i - 1].level || entry.level >= MAX_LEVEL}
-                      onClick={() => shift(i, 1)}
-                      title="Lower one level, under the section above (Alt+→)"
-                      aria-label={`Lower ${entry.title} one level`}
-                    >
-                      ›
-                    </button>
                     <button
                       className="icon"
                       onClick={() => setEditing(entry.id)}
@@ -588,9 +681,20 @@ export default function ContentsPanel({ xapi, onClose, onError }) {
               + Add {freeFrames.length === 1 ? "1 frame" : `${freeFrames.length} frames`} not in the contents
             </button>
           )}
-          <span>Drag to reorder · ‹ › change level · names follow the text on the drawing</span>
+          <span>
+            Drag onto a section to nest it, between sections to reorder · names follow the text on the drawing
+          </span>
         </footer>
       )}
+
+      {drag &&
+        createPortal(
+          <div className="toc-ghost" style={{ left: drag.x, top: drag.y }} aria-hidden="true">
+            <span className="toc-num">{entries[drag.i]?.number}</span>
+            {entries[drag.i]?.title}
+          </div>,
+          document.body,
+        )}
 
       {pulse &&
         // Gắn thẳng vào trang: bảng có thể đang trượt đi (mờ và dịch), vòng sáng thì không.
