@@ -20,6 +20,7 @@ import IconButton, { VideoIcon } from "./IconButton.jsx";
 import PinnedVideo from "./PinnedVideo.jsx";
 import HistoryPanel from "./HistoryPanel.jsx";
 import Presenter from "./Presenter.jsx";
+import ContentsPanel from "./ContentsPanel.jsx";
 import SlidesPanel from "./SlidesPanel.jsx";
 import { listSlides } from "./slides.js";
 import { getPinned, pin, pinnedFrame, subscribe as subscribePin, unpin } from "./pin.js";
@@ -250,6 +251,7 @@ export default function App() {
   const [bgTask, setBgTask] = useState(null);
   // Bảng slide, lịch sử phiên bản, và buổi trình chiếu đang chạy (hoặc null).
   const [slidesOpen, setSlidesOpen] = useState(false);
+  const [contentsOpen, setContentsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [show, setShow] = useState(null);
   // Hình cần nhảy tới sau khi mở một bản vẽ từ kết quả tìm: { name, id }.
@@ -455,8 +457,16 @@ export default function App() {
     [withSavesHeld, openDrawing, refresh],
   );
 
+  // Mục lục và bảng slide dùng chung chỗ ở mép phải: mở cái này thì đóng cái kia.
+  const toggleContents = useCallback(() => {
+    setContentsOpen((v) => !v);
+    setSlidesOpen(false);
+    liveAPI?.updateScene({ appState: { openSidebar: null }, captureUpdate: CaptureUpdateAction.NEVER });
+  }, []);
+
   const toggleSlides = useCallback(() => {
     setSlidesOpen((v) => !v);
+    setContentsOpen(false);
     // Bảng thư viện của Excalidraw cũng nằm mép phải.
     liveAPI?.updateScene({ appState: { openSidebar: null }, captureUpdate: CaptureUpdateAction.NEVER });
   }, []);
@@ -861,7 +871,10 @@ export default function App() {
         linkKeyRef.current = linkKey;
         setLinkSpot(lspot);
       }
-      if (appState.openSidebar) setSlidesOpen(false);
+      if (appState.openSidebar) {
+        setSlidesOpen(false);
+        setContentsOpen(false);
+      }
       const crop = appState.croppingElementId || null;
       if (crop !== croppingRef.current) {
         croppingRef.current = crop;
@@ -1282,6 +1295,23 @@ export default function App() {
         </button>
         )}
         <button
+          className={`tool-btn ${contentsOpen ? "active" : ""}`}
+          aria-pressed={contentsOpen}
+          onClick={toggleContents}
+          title="Contents: sections of this drawing, click one to go there"
+          aria-label="Contents"
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+            <path
+              d="M4 6h.01M8 6h12M7 12h.01M11 12h9M7 18h.01M11 18h9"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+            />
+          </svg>
+        </button>
+        <button
           className={`tool-btn ${slidesOpen ? "active" : ""}`}
           aria-pressed={slidesOpen}
           onClick={toggleSlides}
@@ -1348,6 +1378,8 @@ export default function App() {
     startCapture,
     slidesOpen,
     toggleSlides,
+    contentsOpen,
+    toggleContents,
     highlightOn,
     highlightPrefs,
     startHighlight,
@@ -1500,6 +1532,14 @@ export default function App() {
             snapping={snapping}
             onSnap={canCaptureScreen() ? () => snapVideo(pinned.id) : undefined}
             onClose={() => unpin(iframeOf(pinned.id))}
+          />
+        )}
+        {contentsOpen && excalidrawAPI && scene && (
+          <ContentsPanel
+            key={`contents-${scene.id}`}
+            xapi={excalidrawAPI}
+            onError={setError}
+            onClose={() => setContentsOpen(false)}
           />
         )}
         {slidesOpen && excalidrawAPI && scene && (

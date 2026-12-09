@@ -1106,6 +1106,323 @@ input[type="range"].video-volume {
   white-space: nowrap;
 }
 
+/* Mục lục: dùng chung khung với bảng slide, rộng hơn một chút cho tên mục. */
+.contents-panel {
+  width: 264px;
+  max-width: calc(100vw - 32px);
+  transition: opacity 0.2s, transform 0.2s;
+}
+
+.contents-panel.away {
+  opacity: 0;
+  transform: translateX(24px);
+  pointer-events: none;
+}
+
+.toc-count {
+  display: inline-block;
+  min-width: 18px;
+  margin-left: 6px;
+  padding: 0 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
+  text-align: center;
+  background: var(--hover);
+  border-radius: 9px;
+}
+
+.toc-empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 28px 20px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.toc-empty svg {
+  color: var(--accent);
+}
+
+.toc-empty p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.toc-empty strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.app .toc-empty button,
+.app button.toc-more {
+  padding: 6px 12px;
+  color: var(--accent);
+  border: 1px solid var(--border);
+}
+
+.app .toc-empty button:hover,
+.app button.toc-more:hover {
+  background: var(--hover);
+}
+
+.toc-list {
+  flex: 1;
+  margin: 0;
+  padding: 2px 8px 8px;
+  overflow-y: auto;
+  list-style: none;
+  scroll-padding: 8px;
+}
+
+/* Mỗi cấp thụt vào 16px; đường kẻ dọc mảnh cho thấy mục con thuộc mục nào. */
+.toc-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  padding-left: calc(8px + var(--lvl) * 16px);
+  border-radius: 6px;
+  transition: background 0.12s;
+}
+
+.toc-row:not(.lvl-1)::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--lvl) * 16px + 1px);
+  width: 1px;
+  background: var(--border);
+  content: "";
+}
+
+.toc-row:hover,
+.toc-row:focus-within {
+  background: var(--hover);
+}
+
+/* Mục đang xem: chữ màu nhấn và vạch nhấn bên trái, như ngăn Navigation của Word. */
+.toc-row.active {
+  background: var(--active);
+}
+
+.toc-row.active::after {
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  left: 0;
+  width: 3px;
+  background: var(--accent);
+  border-radius: 2px;
+  content: "";
+}
+
+.toc-row.active .toc-title,
+.toc-row.active .toc-num {
+  color: var(--accent);
+}
+
+.toc-row.fresh {
+  animation: toc-fresh 1.2s ease-out;
+}
+
+@keyframes toc-fresh {
+  from {
+    background: var(--active);
+    box-shadow: 0 0 0 2px var(--accent);
+  }
+}
+
+.toc-row.dragging {
+  opacity: 0.45;
+}
+
+.toc-row.drop-before {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.toc-row.drop-after {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.app button.toc-twist,
+span.toc-twist {
+  display: grid;
+  flex: 0 0 18px;
+  place-items: center;
+  height: 24px;
+  padding: 0;
+  color: var(--muted);
+}
+
+.app button.toc-twist:hover {
+  color: var(--text);
+}
+
+.toc-twist svg {
+  transition: transform 0.15s;
+}
+
+.toc-twist.open svg {
+  transform: rotate(90deg);
+}
+
+.app button.toc-link {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 7px 8px 7px 2px;
+  text-align: left;
+}
+
+.app button.toc-link:focus-visible,
+.toc-edit:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.toc-num {
+  flex: none;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.toc-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Cấp 1 đậm và to hơn, cấp 3 nhỏ và nhạt hơn: nhìn là biết đâu là phần lớn. */
+.lvl-1 .toc-title {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.lvl-2 .toc-title {
+  font-size: 13px;
+}
+
+.lvl-3 .toc-title {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.toc-edit {
+  flex: 1;
+  min-width: 0;
+  margin: 3px 6px 3px 0;
+  padding: 4px 6px;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  background: var(--panel);
+  border: 1px solid var(--accent);
+  border-radius: 5px;
+}
+
+/* Nút sửa nằm đè lên cuối tên, chỉ hiện khi rà chuột hay đang chọn bằng bàn phím. */
+.toc-tools {
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  display: flex;
+  padding-left: 16px;
+  background: linear-gradient(to right, transparent, var(--hover) 14px);
+  opacity: 0;
+  transform: translateY(-50%);
+  transition: opacity 0.12s;
+}
+
+.toc-row.active .toc-tools {
+  background: linear-gradient(to right, transparent, var(--active) 14px);
+}
+
+.toc-row:hover .toc-tools,
+.toc-row:focus-within .toc-tools {
+  opacity: 1;
+}
+
+.app .toc-tools button.icon {
+  flex-basis: 24px;
+  height: 24px;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.app .toc-tools button.icon:hover {
+  background: var(--panel);
+}
+
+.toc-hint {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px 10px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+  border-top: 1px solid var(--border);
+}
+
+/* Vòng sáng quanh chỗ vừa bay tới, tắt dần. */
+.toc-pulse {
+  position: fixed;
+  z-index: 8;
+  border: 2px solid var(--accent);
+  border-radius: 10px;
+  pointer-events: none;
+  animation: toc-pulse 1.4s ease-out forwards;
+}
+
+@keyframes toc-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent);
+    opacity: 1;
+  }
+  60% {
+    box-shadow: 0 0 0 10px transparent;
+    opacity: 1;
+  }
+  100% {
+    box-shadow: 0 0 0 10px transparent;
+    opacity: 0;
+  }
+}
+
+@media (hover: none) {
+  .toc-tools {
+    position: static;
+    padding-left: 0;
+    background: none;
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toc-row,
+  .toc-twist svg,
+  .toc-tools {
+    transition: none;
+  }
+
+  .toc-row.fresh,
+  .toc-pulse {
+    animation-duration: 0.01s;
+  }
+}
+
 /* Lịch sử phiên bản. */
 .dialog.history {
   display: flex;
