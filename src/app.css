@@ -1217,7 +1217,7 @@ input[type="range"].video-volume {
   transition: background 0.12s;
 }
 
-.toc-row:not(.lvl-1)::before {
+.toc-row.nested::before {
   position: absolute;
   top: 0;
   bottom: 0;
@@ -1410,6 +1410,87 @@ span.toc-twist {
 .lvl-3 .toc-title {
   color: var(--muted);
   font-size: 12.5px;
+}
+
+/* Chương: một bậc trên cùng, chỉ có trong mục lục. Nhãn nhỏ "Chapter 1", tên đậm, mô tả nhạt
+   tối đa hai dòng. */
+.toc-row.chapter {
+  margin-top: 6px;
+}
+
+.toc-row.chapter:first-child {
+  margin-top: 0;
+}
+
+.app .toc-row.chapter button.toc-link {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.toc-chapter-no {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.toc-row.chapter .toc-title {
+  max-width: 100%;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.toc-desc {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: pre-line;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.toc-row.active .toc-chapter-no {
+  color: var(--accent);
+}
+
+.toc-chapter-edit {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  margin: 4px 6px 4px 0;
+}
+
+.toc-chapter-edit .toc-edit {
+  margin: 0;
+}
+
+.toc-chapter-edit textarea.toc-edit {
+  font-size: 12px;
+  line-height: 1.35;
+  resize: vertical;
+}
+
+/* Chọn nhiều mục (Shift / Ctrl+bấm): nền màu nhấn nhạt, như cây thư mục trong IDE. */
+.toc-row.selected,
+.toc-row.selected:hover {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.toc-selected strong {
+  color: var(--text);
+}
+
+.app .slides-actions button.toc-add-chapter {
+  flex: none;
 }
 
 .toc-edit {
