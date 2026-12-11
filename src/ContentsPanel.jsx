@@ -147,7 +147,9 @@ export default function ContentsPanel({ xapi, onClose, onError }) {
   const [active, setActive] = useState(null);
   const [pick, setPick] = useState(null);
   const [freeFrames, setFreeFrames] = useState([]);
-  const [collapsed, setCollapsed] = useState(() => new Set());
+  // Mục đang xổ ra. Mặc định trống: mở bảng hay tải lại trang chỉ thấy các mục ngoài cùng,
+  // bấm mũi tên (hoặc nút xổ hết) để xem mục con.
+  const [opened, setOpened] = useState(() => new Set());
   const [editing, setEditing] = useState(null);
   // Đang kéo: { i, x, y } (i = vị trí mục trong danh sách). Chỗ sẽ thả: { j, kind, gap, level }.
   const [drag, setDrag] = useState(null);
@@ -161,8 +163,8 @@ export default function ContentsPanel({ xapi, onClose, onError }) {
   const [ready, setReady] = useState(false);
   const entriesRef = useRef(entries);
   entriesRef.current = entries;
-  const collapsedRef = useRef(collapsed);
-  collapsedRef.current = collapsed;
+  const openedRef = useRef(opened);
+  openedRef.current = opened;
   // Vừa kéo xong thì cú click đi kèm không tính là bấm để bay tới mục.
   const justDragged = useRef(false);
   const listRef = useRef(null);
@@ -242,6 +244,15 @@ export default function ContentsPanel({ xapi, onClose, onError }) {
     }, 1400);
     return () => clearTimeout(t);
   }, [pulse, away, onClose]);
+
+  // Mục vừa thêm hay vừa chuyển nằm trong mục đang thu gọn thì xổ các mục cha ra để thấy nó.
+  useEffect(() => {
+    if (!fresh) return;
+    const up = new Map(entries.map((e) => [e.id, e.parent]));
+    const need = [];
+    for (let p = up.get(fresh); p; p = up.get(p)) if (!openedRef.current.has(p)) need.push(p);
+    if (need.length) setOpened((old) => new Set([...old, ...need]));
+  }, [fresh, entries]);
 
   useEffect(() => {
     if (!fresh) return;
@@ -351,14 +362,21 @@ export default function ContentsPanel({ xapi, onClose, onError }) {
     const j = list.findIndex((e) => e.id === spot.target);
     if (i < 0 || j < 0) return;
     const [a, b] = blockOf(list, i);
+    if (spot.kind === "self") {
+      moveTo(i, a, spot.level, list);
+      setFresh(id);
+      return;
+    }
     if (j >= a && j < b) return;
     const gap = spot.kind === "before" ? j : spot.kind === "first" ? j + 1 : blockOf(list, j)[1];
     moveTo(i, gap, spot.level, list);
+    setFresh(id);
   };
 
   // Chỗ thả khi con trỏ ở (x, y), kiểu Notion: nửa giữa một mục = thành mục con của nó; mép trên
-  // hay mép dưới = chen trước hay sau nó, cùng cấp; ở mép dưới kéo sang trái thì lùi ra cấp ngoài.
-  const dropAt = (from, x, y) => {
+  // hay mép dưới = chen trước hay sau nó, cùng cấp; ở mép dưới kéo sang trái thì lùi ra cấp ngoài;
+  // trên chính nó thì kéo sang trái / phải để ra ngoài / vào trong một cấp.
+  const dropAt = (from, x, y, x0) => {
     const list = entriesRef.current;
     const rows = [...(listRef.current?.querySelectorAll(".toc-row[data-index]") || [])];
     if (!rows.length) return null;
@@ -366,19 +384,27 @@ export default function ContentsPanel({ xapi, onClose, onError }) {
     const j = Number(row.dataset.index);
     const r = row.getBoundingClientRect();
     const [a, b] = blockOf(list, from);
-    if (j >= a && j < b) return null; // không thả vào chính nó hay mục con của nó
+    // Cấp theo quãng kéo ngang tính từ chỗ bắt đầu cầm: mỗi 16px sang trái là ra ngoài một cấp,
+    // sang phải là vào trong. Cầm ở chữ hay ở số đều như nhau.
+    const byX = list[a].level + Math.round((x - x0) / 16);
+    if (j >= a && j < b) {
+      // Rê trên chính nó (hay mục con của nó): giữ chỗ, chỉ đổi cấp theo chiều ngang. Nhờ vậy mục
+      // con cuối cùng, nằm cuối danh sách, vẫn kéo sang trái ra khỏi mục cha được.
+      const prev = list[a - 1];
+      const most = Math.min(prev ? prev.level + 1 : 1, MAX_LEVEL);
+      return { j: a, target: list[a].id, kind: "self", level: Math.max(1, Math.min(byX, most)) };
+    }
     const t = list[j];
-    const open = !collapsedRef.current.has(t.id);
+    const open = openedRef.current.has(t.id);
     const k = (y - r.top) / r.height;
     const canNest = t.level < MAX_LEVEL;
     const at = { j, target: t.id };
     if (k < 0.28) return { ...at, kind: "before", level: t.level };
     if (k <= 0.72 && canNest) return { ...at, kind: "into", level: t.level + 1 };
     if (t.hasChildren && open) return { ...at, kind: "first", level: t.level + 1 };
-    // Mép dưới: lùi ra ngoài theo chiều ngang của con trỏ, sâu nhất là cấp của mục đó.
-    const left = listRef.current.getBoundingClientRect().left + 8 + 18;
-    const byX = Math.floor((x - left) / 16) + 1;
-    return { ...at, kind: "after", level: Math.max(1, Math.min(byX, t.level)) };
+    // Mặc định ngang hàng với mục ở trên; kéo thêm sang trái thì lùi ra ngoài.
+    const out = t.level + Math.min(0, Math.round((x - x0) / 16));
+    return { ...at, kind: "after", level: Math.max(1, out) };
   };
 
   // Kéo bằng chuột: nhấn rồi rê quá 4px. Cảm ứng: giữ yên khoảng nửa giây rồi kéo, để vuốt vẫn cuộn được.
@@ -412,7 +438,7 @@ export default function ContentsPanel({ xapi, onClose, onError }) {
       const box = listRef.current?.getBoundingClientRect();
       if (box && ev.clientY < box.top + 24) listRef.current.scrollTop -= 8;
       if (box && ev.clientY > box.bottom - 24) listRef.current.scrollTop += 8;
-      spot = dropAt(i, ev.clientX, ev.clientY);
+      spot = dropAt(i, ev.clientX, ev.clientY, x0);
       setDrag({ i, x: ev.clientX, y: ev.clientY });
       setDrop(spot);
     };
@@ -472,21 +498,26 @@ export default function ContentsPanel({ xapi, onClose, onError }) {
     update(withToc(xapi.getSceneElementsIncludingDeleted(), new Map([[entry.id, title ? { ...toc, title } : toc]])));
   };
 
-  const toggle = (id) =>
-    setCollapsed((old) => {
+  const toggle = (id, open = !opened.has(id)) =>
+    setOpened((old) => {
       const next = new Set(old);
-      if (!next.delete(id)) next.add(id);
+      if (open) next.add(id);
+      else next.delete(id);
       return next;
     });
 
+  const parents = entries.filter((e) => e.hasChildren);
+  const allOpen = parents.length > 0 && parents.every((e) => opened.has(e.id));
+  const toggleAll = () => setOpened(allOpen ? new Set() : new Set(parents.map((e) => e.id)));
+
   const parentOf = new Map(entries.map((e) => [e.id, e.parent]));
   const hidden = (e) => {
-    for (let p = e.parent; p; p = parentOf.get(p)) if (collapsed.has(p)) return true;
+    for (let p = e.parent; p; p = parentOf.get(p)) if (!opened.has(p)) return true;
     return false;
   };
   // Mục đang xem nằm trong mục đang thu gọn thì tô mục cha.
   let shownActive = active;
-  for (let p = active && parentOf.get(active); p; p = parentOf.get(p)) if (collapsed.has(p)) shownActive = p;
+  for (let p = active && parentOf.get(active); p; p = parentOf.get(p)) if (!opened.has(p)) shownActive = p;
 
   const focusRow = (id) => listRef.current?.querySelector(`[data-id="${CSS.escape(id)}"] .toc-link`)?.focus();
 
@@ -498,6 +529,9 @@ export default function ContentsPanel({ xapi, onClose, onError }) {
     else if (e.altKey && e.key === "ArrowDown") moveDown(i);
     else if (e.altKey && e.key === "ArrowRight") shift(i, 1);
     else if (e.altKey && e.key === "ArrowLeft") shift(i, -1);
+    else if (e.key === "ArrowRight" && entry.hasChildren && !opened.has(entry.id)) toggle(entry.id, true);
+    else if (e.key === "ArrowLeft" && entry.hasChildren && opened.has(entry.id)) toggle(entry.id, false);
+    else if (e.key === "ArrowLeft" && entry.parent) focusRow(entry.parent);
     else if (e.key === "ArrowUp" && v > 0) focusRow(visible[v - 1].id);
     else if (e.key === "ArrowDown" && v < visible.length - 1) focusRow(visible[v + 1].id);
     else if (e.key === "F2") setEditing(entry.id);
@@ -527,9 +561,30 @@ export default function ContentsPanel({ xapi, onClose, onError }) {
           Contents
           {entries.length > 0 && <span className="toc-count">{entries.length}</span>}
         </strong>
-        <button className="icon" onClick={onClose} title="Close" aria-label="Close the contents">
-          ✕
-        </button>
+        <span className="toc-head-tools">
+          {parents.length > 0 && (
+            <button
+              className="icon"
+              onClick={toggleAll}
+              title={allOpen ? "Collapse all" : "Expand all"}
+              aria-label={allOpen ? "Collapse all sections" : "Expand all sections"}
+            >
+              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                <path
+                  d={allOpen ? "M4 8l4-4 4 4M4 13l4-4 4 4" : "M4 3l4 4 4-4M4 8l4 4 4-4"}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+          )}
+          <button className="icon" onClick={onClose} title="Close" aria-label="Close the contents">
+            ✕
+          </button>
+        </span>
       </header>
       <div className="slides-actions">
         <button
@@ -566,7 +621,7 @@ export default function ContentsPanel({ xapi, onClose, onError }) {
         <ol className="toc-list" ref={listRef} role="tree" aria-label="Sections">
           {entries.map((entry, i) => {
             if (hidden(entry)) return null;
-            const isOpen = !collapsed.has(entry.id);
+            const isOpen = opened.has(entry.id);
             const cls = [
               "toc-row",
               `lvl-${entry.level}`,
