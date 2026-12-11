@@ -1137,6 +1137,12 @@ input[type="range"].video-volume {
   pointer-events: none;
 }
 
+.toc-head-tools {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+}
+
 .toc-count {
   display: inline-block;
   min-width: 18px;
