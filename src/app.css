@@ -1277,7 +1277,8 @@ input[type="range"].video-volume {
   opacity: 0;
 }
 
-.toc-row.dragging {
+/* Mờ phần chữ, không mờ vạch báo chỗ thả (kéo trên chính nó để đổi cấp thì vạch nằm ở đây). */
+.toc-row.dragging > :not(.toc-drop-line) {
   opacity: 0.4;
 }
 

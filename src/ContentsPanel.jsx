@@ -351,14 +351,16 @@ export default function ContentsPanel({ xapi, onClose, onError }) {
     const j = list.findIndex((e) => e.id === spot.target);
     if (i < 0 || j < 0) return;
     const [a, b] = blockOf(list, i);
+    if (spot.kind === "self") return moveTo(i, a, spot.level, list);
     if (j >= a && j < b) return;
     const gap = spot.kind === "before" ? j : spot.kind === "first" ? j + 1 : blockOf(list, j)[1];
     moveTo(i, gap, spot.level, list);
   };
 
   // Chỗ thả khi con trỏ ở (x, y), kiểu Notion: nửa giữa một mục = thành mục con của nó; mép trên
-  // hay mép dưới = chen trước hay sau nó, cùng cấp; ở mép dưới kéo sang trái thì lùi ra cấp ngoài.
-  const dropAt = (from, x, y) => {
+  // hay mép dưới = chen trước hay sau nó, cùng cấp; ở mép dưới kéo sang trái thì lùi ra cấp ngoài;
+  // trên chính nó thì kéo sang trái / phải để ra ngoài / vào trong một cấp.
+  const dropAt = (from, x, y, x0) => {
     const list = entriesRef.current;
     const rows = [...(listRef.current?.querySelectorAll(".toc-row[data-index]") || [])];
     if (!rows.length) return null;
@@ -366,7 +368,16 @@ export default function ContentsPanel({ xapi, onClose, onError }) {
     const j = Number(row.dataset.index);
     const r = row.getBoundingClientRect();
     const [a, b] = blockOf(list, from);
-    if (j >= a && j < b) return null; // không thả vào chính nó hay mục con của nó
+    // Cấp theo quãng kéo ngang tính từ chỗ bắt đầu cầm: mỗi 16px sang trái là ra ngoài một cấp,
+    // sang phải là vào trong. Cầm ở chữ hay ở số đều như nhau.
+    const byX = list[a].level + Math.round((x - x0) / 16);
+    if (j >= a && j < b) {
+      // Rê trên chính nó (hay mục con của nó): giữ chỗ, chỉ đổi cấp theo chiều ngang. Nhờ vậy mục
+      // con cuối cùng, nằm cuối danh sách, vẫn kéo sang trái ra khỏi mục cha được.
+      const prev = list[a - 1];
+      const most = Math.min(prev ? prev.level + 1 : 1, MAX_LEVEL);
+      return { j: a, target: list[a].id, kind: "self", level: Math.max(1, Math.min(byX, most)) };
+    }
     const t = list[j];
     const open = !collapsedRef.current.has(t.id);
     const k = (y - r.top) / r.height;
@@ -375,10 +386,9 @@ export default function ContentsPanel({ xapi, onClose, onError }) {
     if (k < 0.28) return { ...at, kind: "before", level: t.level };
     if (k <= 0.72 && canNest) return { ...at, kind: "into", level: t.level + 1 };
     if (t.hasChildren && open) return { ...at, kind: "first", level: t.level + 1 };
-    // Mép dưới: lùi ra ngoài theo chiều ngang của con trỏ, sâu nhất là cấp của mục đó.
-    const left = listRef.current.getBoundingClientRect().left + 8 + 18;
-    const byX = Math.floor((x - left) / 16) + 1;
-    return { ...at, kind: "after", level: Math.max(1, Math.min(byX, t.level)) };
+    // Mặc định ngang hàng với mục ở trên; kéo thêm sang trái thì lùi ra ngoài.
+    const out = t.level + Math.min(0, Math.round((x - x0) / 16));
+    return { ...at, kind: "after", level: Math.max(1, out) };
   };
 
   // Kéo bằng chuột: nhấn rồi rê quá 4px. Cảm ứng: giữ yên khoảng nửa giây rồi kéo, để vuốt vẫn cuộn được.
@@ -412,7 +422,7 @@ export default function ContentsPanel({ xapi, onClose, onError }) {
       const box = listRef.current?.getBoundingClientRect();
       if (box && ev.clientY < box.top + 24) listRef.current.scrollTop -= 8;
       if (box && ev.clientY > box.bottom - 24) listRef.current.scrollTop += 8;
-      spot = dropAt(i, ev.clientX, ev.clientY);
+      spot = dropAt(i, ev.clientX, ev.clientY, x0);
       setDrag({ i, x: ev.clientX, y: ev.clientY });
       setDrop(spot);
     };
