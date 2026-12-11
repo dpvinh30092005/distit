@@ -1430,14 +1430,6 @@ span.toc-twist {
   padding-bottom: 6px;
 }
 
-.toc-chapter-no {
-  color: var(--muted);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
 .toc-row.chapter .toc-title {
   max-width: 100%;
   font-size: 14px;
@@ -1454,10 +1446,6 @@ span.toc-twist {
   white-space: pre-line;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-}
-
-.toc-row.active .toc-chapter-no {
-  color: var(--accent);
 }
 
 .toc-chapter-edit {

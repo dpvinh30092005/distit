@@ -943,7 +943,6 @@ export default function ContentsPanel({ xapi, onClose, onError }) {
                   >
                     {entry.isChapter ? (
                       <>
-                        <span className="toc-chapter-no">Chapter {entry.number}</span>
                         <span className="toc-title">{entry.title}</span>
                         {entry.description && <span className="toc-desc">{entry.description}</span>}
                       </>
@@ -1016,9 +1015,7 @@ export default function ContentsPanel({ xapi, onClose, onError }) {
               </>
             ) : (
               <>
-                <span className="toc-num">
-                  {entries[drag.i]?.isChapter ? "Ch." : ""} {entries[drag.i]?.number}
-                </span>
+                {!entries[drag.i]?.isChapter && <span className="toc-num">{entries[drag.i]?.number}</span>}
                 {entries[drag.i]?.title}
               </>
             )}
