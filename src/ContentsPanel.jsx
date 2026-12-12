@@ -376,29 +376,33 @@ export default function ContentsPanel({ xapi, onClose, onError }) {
     [xapi],
   );
 
+  // Mục mới luôn nằm ngoài cùng (bậc 1, không thuộc chương nào): đặt ngay trước chương đầu tiên,
+  // vì mọi mục đứng sau một chương đều thuộc chương đó. Muốn đưa vào chương thì kéo vào.
+  const addLoose = (changes) => {
+    const at = entries.findIndex((e) => e.isChapter);
+    const ids = entries.map((e) => e.id);
+    ids.splice(at < 0 ? ids.length : at, 0, ...changes.keys());
+    update(withEntryOrder(withToc(xapi.getSceneElementsIncludingDeleted(), changes), ids));
+  };
+
   const add = () => {
     if (!pick) return;
     if (pick.existing) {
       setFresh(pick.anchor.id);
       return;
     }
-    const last = entries.at(-1);
-    const level = pick.anchor.type === "frame" ? 1 : last?.level || 1;
-    const toc = { level, order: entries.length, ...(pick.span.length ? { span: pick.span } : {}) };
+    const toc = { level: 1, order: 0, ...(pick.span.length ? { span: pick.span } : {}) };
     try {
-      update(withToc(xapi.getSceneElementsIncludingDeleted(), new Map([[pick.anchor.id, toc]])));
+      addLoose(new Map([[pick.anchor.id, toc]]));
       setFresh(pick.anchor.id);
     } catch (err) {
       onError(err.message);
     }
   };
 
-  const addFrames = () => {
-    const changes = new Map(freeFrames.map((f, i) => [f.id, { level: 1, order: entries.length + i }]));
-    update(withToc(xapi.getSceneElementsIncludingDeleted(), changes));
-  };
+  const addFrames = () => addLoose(new Map(freeFrames.map((f) => [f.id, { level: 1, order: 0 }])));
 
-  // Thêm chương ở cuối mục lục rồi mở ô đặt tên. Mục thêm sau đó sẽ vào chương này.
+  // Thêm chương ở cuối mục lục rồi mở ô đặt tên. Kéo mục vào chương để xếp chúng vào đó.
   const addChapter = () => {
     const all = xapi.getSceneElementsIncludingDeleted();
     const marker = newChapter(all, entries.length);
@@ -825,7 +829,7 @@ export default function ContentsPanel({ xapi, onClose, onError }) {
         <button
           className="toc-add-chapter"
           onClick={addChapter}
-          title="Add a chapter: a heading in the contents only, with an optional description. Sections added after it go inside."
+          title="Add a chapter: a heading in the contents only, with an optional description. Drag sections onto it to put them inside."
         >
           + Chapter
         </button>
