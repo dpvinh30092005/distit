@@ -93,7 +93,7 @@ export function listEntries(elements) {
       counters.length = 0;
       chapter = {
         id: e.id,
-        title: firstLine(toc.title) || "Untitled chapter",
+        title: firstLine(toc.title) || "Untitled",
         custom: !!firstLine(toc.title),
         description: (toc.description || "").trim(),
         level: 0,
