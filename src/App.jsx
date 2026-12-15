@@ -189,7 +189,8 @@ window.__EXCALIDRAW_LIBRARY_FILES__ = new Proxy(libraryFiles, {
   has: (target, id) => id in target || !!liveAPI?.getFiles()[id],
 });
 
-export default function App() {
+// user/onSignOut chỉ có ở chế độ tài khoản (Root truyền vào); chế độ local không có gì khác.
+export default function App({ user, onSignOut }) {
   const [drawings, setDrawings] = useState([]);
   const [folders, setFolders] = useState([]);
   // Thư mục đang mở trong cây (nhớ qua các lần mở app).
@@ -1441,6 +1442,9 @@ export default function App() {
         actions={sidebarActions}
         beforeSearch={flush}
         onOpenResult={openResult}
+        user={user}
+        // Ghi nốt thay đổi đang chờ rồi mới đăng xuất.
+        onSignOut={onSignOut && (() => flush().then(onSignOut))}
       />
 
       <main className="canvas">

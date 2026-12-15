@@ -1805,3 +1805,371 @@ span.toc-twist {
     opacity: 1;
   }
 }
+
+/* Chế độ tài khoản: màn hình đăng nhập. Dùng lớp .app để có sẵn biến màu và kiểu nút. */
+.app.auth-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  align-items: center;
+  justify-content: center;
+  height: auto;
+  padding: 16px;
+  overflow-y: auto;
+  background: var(--bg);
+}
+
+.auth-card {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 340px;
+  margin: auto;
+  padding: 28px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
+}
+
+.auth-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.auth-subtitle {
+  margin: 6px 0 20px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.app .auth-google,
+.app .auth-submit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 8px;
+}
+
+.app .auth-google {
+  background: var(--panel);
+  border: 1px solid var(--border);
+}
+
+.app .auth-google:hover {
+  background: var(--hover);
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  flex: 1;
+  height: 1px;
+  content: "";
+  background: var(--border);
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.auth-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.auth-field input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 10px;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.auth-field input:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.auth-hint {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.auth-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 13px;
+}
+
+.app .auth-submit {
+  margin-top: 4px;
+  color: #fff;
+  font-weight: 500;
+  background: var(--accent);
+}
+
+.app .auth-submit:hover {
+  filter: brightness(0.94);
+}
+
+.app .auth-submit:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.auth-foot {
+  margin: 18px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.app .auth-link {
+  padding: 0;
+  color: var(--accent);
+  font-size: inherit;
+}
+
+.app .auth-link:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 380px) {
+  .app.auth-screen {
+    padding: 16px 0;
+  }
+
+  .auth-card {
+    width: calc(100% - 32px);
+    max-width: none;
+    padding: 22px;
+  }
+}
+
+/* Menu người dùng ở chân cột bản vẽ. */
+.sidebar-foot.user-foot {
+  padding: 6px;
+}
+
+.app .user-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 6px;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+}
+
+.app .user-row:hover,
+.app .user-row.shown {
+  background: var(--hover);
+}
+
+.user-row .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.user-avatar {
+  display: grid;
+  flex: 0 0 24px;
+  place-items: center;
+  height: 24px;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--active);
+  border-radius: 50%;
+}
+
+.user-menu {
+  max-width: 260px;
+}
+
+.user-menu-email {
+  padding: 7px 10px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Đăng xuất không phải thao tác xóa, nên không tô màu đỏ như mục cuối của menu thư mục. */
+.app .folder-menu.user-menu button:last-child {
+  color: inherit;
+}
+
+/* Hộp thoại quản lý người dùng (chỉ admin). */
+.dialog.users-dialog {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(720px, calc(100vw - 32px));
+  max-height: 80vh;
+}
+
+.users-dialog header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.users-dialog header h2 {
+  margin: 0;
+}
+
+.users-summary {
+  flex: 1;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.dialog p.users-error {
+  margin: 0 0 12px;
+  color: var(--danger);
+}
+
+.dialog p.users-empty {
+  margin: 0;
+}
+
+.users-list {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.users-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+}
+
+.users-list li + li {
+  border-top: 1px solid var(--border);
+}
+
+.users-list li.disabled .users-info {
+  opacity: 0.55;
+}
+
+.users-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.users-name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.users-name strong {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.users-name span {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.users-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.users-badge {
+  padding: 0 6px;
+  color: var(--accent);
+  font-size: 11px;
+  line-height: 18px;
+  background: var(--active);
+  border-radius: 9px;
+}
+
+.users-you {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.users-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.app .users-actions button {
+  padding: 4px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+  border: 1px solid var(--border);
+}
+
+.app .users-actions button:hover {
+  background: var(--hover);
+}
+
+.app .users-actions button.danger {
+  color: var(--danger);
+}
+
+.app .users-actions button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+@media (max-width: 600px) {
+  .users-list li {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .users-actions {
+    justify-content: flex-start;
+  }
+}

@@ -3,3 +3,5 @@ dist/
 public/fonts/
 drawings/
 .cache/
+.deploy.env
+data/
