@@ -1,9 +1,10 @@
 // Một "không gian" là một thư mục bản vẽ với đúng bố cục của DRAWINGS_DIR: cây thư mục bản vẽ,
-// .trash, .versions, library.excalidrawlib và library-files. Chế độ máy cá nhân có đúng một
+// .trash, .versions, .images, library.excalidrawlib và library-files. Chế độ máy cá nhân có đúng một
 // không gian (DRAWINGS_DIR); chế độ tài khoản thì mỗi người một không gian riêng.
 import { existsSync } from "node:fs";
 import { mkdir, readdir, rename, stat } from "node:fs/promises";
 import path from "node:path";
+import { createImages } from "./images.js";
 import { sameEntry } from "./paths.js";
 import { createSearch } from "./search.js";
 import { createVersions } from "./versions.js";
@@ -86,6 +87,7 @@ export function createSpace({ root, keep, ext }) {
     isInside,
     moveToTrash,
     versions: createVersions({ root: path.join(root, ".versions"), trash, keep, ext }),
+    images: createImages(path.join(root, ".images")),
     search: createSearch(fileOf),
     // Số byte đang dùng, lấy từ bộ nhớ nếu còn mới.
     async usage() {

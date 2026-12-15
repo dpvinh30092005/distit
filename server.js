@@ -1,10 +1,11 @@
 import express from "express";
 import { exec } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, stat, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createAccounts } from "./auth/index.js";
+import { IMAGE_ID, imageMime } from "./images.js";
 import { createSpace, createSpaces } from "./space.js";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -167,10 +168,30 @@ app.get("/api/drawings", async (req, res) => {
   res.json(ACCOUNTS ? out : { dir: req.space.root, ...out });
 });
 
+// Chế độ tài khoản giữ ảnh riêng trong .images (xem images.js): bản vẽ gửi đi và lưu xuống không
+// kèm ảnh, trình duyệt tải từng ảnh một lần qua /api/images. Chế độ máy cá nhân giữ ảnh ngay
+// trong file .excalidraw như cũ, để file vẫn mở được trên excalidraw.com.
+const SPLIT_IMAGES = ACCOUNTS;
+
 app.get("/api/drawings/:name", async (req, res) => {
-  const file = req.space.fileOf(req.drawing);
+  const { space } = req;
+  const file = space.fileOf(req.drawing);
   if (!existsSync(file)) return res.status(404).json({ error: "Drawing not found" });
-  res.type("json").send(await readFile(file, "utf8"));
+  let text = await readFile(file, "utf8");
+  // Bản vẽ còn ảnh nhúng (bản cũ, hay file chép vào): chuyển ảnh ra kho một lần và ghi lại
+  // file gọn hơn, giữ nguyên thời điểm sửa để danh sách không đổi thứ tự.
+  if (SPLIT_IMAGES && text.includes('"dataURL"')) {
+    const data = JSON.parse(text);
+    const { moved, bytes } = await space.images.takeInline(data);
+    if (moved) {
+      const { mtime } = await stat(file);
+      text = JSON.stringify(data);
+      await writeDrawing(file, text);
+      await utimes(file, mtime, mtime);
+      space.grow(bytes);
+    }
+  }
+  res.type("json").send(text);
 });
 
 app.put("/api/drawings/:name", async (req, res) => {
@@ -184,7 +205,10 @@ app.put("/api/drawings/:name", async (req, res) => {
     // đến muộn sẽ báo lỗi thay vì tạo lại thư mục cũ.
     return res.status(404).json({ error: "The folder of this drawing no longer exists" });
   }
-  const text = JSON.stringify(req.body, null, 2);
+  // Trình duyệt cũ (chưa tải lại trang sau khi cập nhật) có thể vẫn gửi kèm ảnh: chuyển ra kho.
+  if (SPLIT_IMAGES) space.grow((await space.images.takeInline(req.body)).bytes);
+  // Ghi gọn, không thụt dòng: file nhỏ hơn và ghi nhanh hơn.
+  const text = JSON.stringify(req.body);
   const delta = await roomFor(req, res, file, text);
   if (delta === null) return;
   if (req.query.create) await mkdir(path.dirname(file), { recursive: true });
@@ -209,13 +233,48 @@ app.get("/api/drawings/:name/versions/:at", async (req, res) => {
 app.post("/api/drawings/:name/versions/:at/restore", async (req, res) => {
   const { space } = req;
   const file = space.fileOf(req.drawing);
-  const text = await space.versions.read(req.drawing, req.params.at);
+  let text = await space.versions.read(req.drawing, req.params.at);
   if (text === null || !existsSync(file)) return res.status(404).json({ error: "Version not found" });
+  if (SPLIT_IMAGES && text.includes('"dataURL"')) {
+    const data = JSON.parse(text);
+    space.grow((await space.images.takeInline(data)).bytes);
+    text = JSON.stringify(data);
+  }
   const delta = await roomFor(req, res, file, text);
   if (delta === null) return;
   await space.versions.save(req.drawing, file, true);
   await writeDrawing(file, text);
   space.grow(delta);
+  res.json({ ok: true });
+});
+
+// Ảnh của bản vẽ (chế độ tài khoản). id do Excalidraw đặt theo nội dung ảnh và không bao giờ
+// bị ghi đè, nên trình duyệt được giữ lại lâu dài. HEAD cho biết ảnh đã có chưa.
+app.get("/api/images/:id", (req, res) => {
+  const found = req.space.images.find(req.params.id);
+  if (!found) return res.status(404).json({ error: "Image not found" });
+  res.set({
+    "Cache-Control": "private, max-age=31536000, immutable",
+    // Ảnh SVG mở thẳng trên trang này không được chạy script.
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+  });
+  res.type(found.mime);
+  res.sendFile(found.file, { dotfiles: "allow" });
+});
+
+app.put("/api/images/:id", express.raw({ type: () => true, limit: "25mb" }), async (req, res) => {
+  const { id } = req.params;
+  const mime = imageMime(req.get("content-type"));
+  if (!IMAGE_ID.test(id) || !mime || !Buffer.isBuffer(req.body) || !req.body.length) {
+    return res.status(400).json({ error: "Invalid image" });
+  }
+  const { images } = req.space;
+  if (!images.find(id)) {
+    if (QUOTA && (await req.space.usage()) + req.body.length > QUOTA) {
+      return res.status(413).json({ error: `Your storage is full (${QUOTA_MB} MB).` });
+    }
+    req.space.grow(await images.put(id, mime, req.body));
+  }
   res.json({ ok: true });
 });
 

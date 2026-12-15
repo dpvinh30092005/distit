@@ -109,12 +109,10 @@ const emptyScene = () => ({
 
 // Dấu vân tay rẻ của nội dung bản vẽ. onChange của Excalidraw bắn liên tục (di chuột,
 // chọn hình, cuộn...), chỉ khi dấu này đổi mới thật sự cần lưu.
-const signature = (elements, appState, files) =>
-  [
-    getSceneVersion(elements || []),
-    Object.keys(files || {}).length,
-    appState?.viewBackgroundColor ?? "",
-  ].join(":");
+// Không tính số ảnh: ảnh được nạp dần sau khi mở bản vẽ không phải là một thay đổi. Thêm, thay
+// hay xóa ảnh luôn đổi phần tử, nên vẫn được nhận ra qua getSceneVersion.
+const signature = (elements, appState) =>
+  [getSceneVersion(elements || []), appState?.viewBackgroundColor ?? ""].join(":");
 
 const byName = (a, b) => a.name.localeCompare(b.name, "vi", { numeric: true });
 
@@ -223,6 +221,27 @@ export default function App({ user, onSignOut }) {
   };
   const [excalidrawAPI, setExcalidrawAPI] = useState(null);
   liveAPI = excalidrawAPI;
+  // Chế độ tài khoản: ảnh nằm riêng trên server. serverImagesRef: các ảnh server chắc chắn đã có
+  // (khỏi tải lên lại). imagesRef: ảnh đã tải về nhưng chưa thêm được vào cảnh đang mở.
+  const serverImagesRef = useRef(new Set());
+  const imagesRef = useRef({ scene: 0, files: [] });
+  const apiRef = useRef({ scene: 0, api: null });
+  const addLoadedImages = useCallback(() => {
+    const q = imagesRef.current;
+    const { scene, api: xapi } = apiRef.current;
+    if (!q.files.length || q.scene !== scene || !xapi) return;
+    // Excalidraw còn đang nạp cảnh thì chờ, kẻo ảnh bị cảnh mới đè mất.
+    if (xapi.getAppState().isLoading) return void setTimeout(addLoadedImages, 50);
+    xapi.addFiles(q.files.splice(0));
+  }, []);
+  const onExcalidrawAPI = useCallback(
+    (xapi) => {
+      apiRef.current = { scene: sceneIdRef.current, api: xapi };
+      setExcalidrawAPI(xapi);
+      setTimeout(addLoadedImages, 0);
+    },
+    [addLoadedImages],
+  );
   const requestedFilesRef = useRef(new Set());
   const [selectedImages, setSelectedImages] = useState([]);
   // Id ảnh đang ở chế độ cắt (công cụ crop có sẵn của Excalidraw), null nếu không cắt.
@@ -324,7 +343,16 @@ export default function App({ user, onSignOut }) {
         // Chỉ ghi những ảnh còn được dùng. Ảnh cũ bị thay (ví dụ sau khi xóa nền) vẫn còn
         // trong bộ nhớ nên Ctrl+Z vẫn quay lại được, chỉ là không làm phình file.
         const used = new Set(job.elements.filter((e) => !e.isDeleted && e.fileId).map((e) => e.fileId));
-        const files = Object.fromEntries(Object.entries(job.files || {}).filter(([id]) => used.has(id)));
+        let files = Object.fromEntries(Object.entries(job.files || {}).filter(([id]) => used.has(id)));
+        if (api.imagesApart()) {
+          // Ảnh nào server chưa có thì tải lên trước, để bản vẽ không bao giờ trỏ tới ảnh thiếu.
+          for (const file of Object.values(files)) {
+            if (serverImagesRef.current.has(file.id)) continue;
+            if (!(await api.hasImage(file.id))) await api.saveImage(file);
+            serverImagesRef.current.add(file.id);
+          }
+          files = {};
+        }
         const body = serializeAsJSON(job.elements, job.appState, files, "local");
         await api.saveDrawing(job.name, body);
         const at = Date.now();
@@ -346,8 +374,15 @@ export default function App({ user, onSignOut }) {
   const openDrawing = useCallback(
     async (name) => {
       try {
-        await flush();
-        const data = await api.loadDrawing(name);
+        // Lưu bản đang mở và tải bản mới cùng lúc. Mở lại chính bản đang mở thì phải chờ lưu xong,
+        // kẻo tải về nội dung cũ.
+        let data;
+        if (name === currentRef.current) {
+          await flush();
+          data = await api.loadDrawing(name);
+        } else {
+          [, data] = await Promise.all([flush(), api.loadDrawing(name)]);
+        }
         // Lần flush thứ hai bắt các nét vẽ vào bản cũ trong lúc đang tải bản mới.
         await flush();
         if (pendingRef.current) {
@@ -356,17 +391,32 @@ export default function App({ user, onSignOut }) {
         currentRef.current = name;
         reveal(name);
         requestedFilesRef.current.clear();
-        sigRef.current = signature(data.elements, data.appState, data.files);
+        sigRef.current = signature(data.elements, data.appState);
         store.set(LAST_KEY, name);
         setCurrent(name);
-        setScene({ id: ++sceneIdRef.current, data });
+        const sceneId = ++sceneIdRef.current;
+        setScene({ id: sceneId, data });
+        if (api.imagesApart()) {
+          // Ảnh nằm riêng trên server: tải song song (trình duyệt giữ sẵn ảnh đã gặp), xong ảnh
+          // nào thì thêm ảnh đó vào cảnh, nếu người dùng chưa chuyển sang bản vẽ khác.
+          const ids = api.missingImages(data.elements, data.files);
+          ids.forEach((id) => serverImagesRef.current.add(id));
+          imagesRef.current = { scene: sceneId, files: [] };
+          api.eachLimited(ids, 6, async (id) => {
+            if (sceneIdRef.current !== sceneId) return;
+            const file = await api.loadImage(id).catch(() => null);
+            if (!file || sceneIdRef.current !== sceneId) return;
+            imagesRef.current.files.push(file);
+            addLoadedImages();
+          });
+        }
         setStatus({ kind: "saved", at: null });
         setError("");
       } catch (err) {
         setError(err.message);
       }
     },
-    [flush, reveal],
+    [flush, reveal, addLoadedImages],
   );
 
   // Đưa một hình vào giữa khung nhìn và chọn nó (chữ trong hình thì chọn hình chứa nó).
@@ -1451,7 +1501,7 @@ export default function App({ user, onSignOut }) {
         {scene && (
           <Excalidraw
             key={scene.id}
-            excalidrawAPI={setExcalidrawAPI}
+            excalidrawAPI={onExcalidrawAPI}
             langCode="en"
             name={current ? baseOf(current) : ""}
             initialData={initialData}
