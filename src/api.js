@@ -9,6 +9,18 @@ export const onUnauthorized = (handler) => {
   unauthorized = handler;
 };
 
+// Chế độ khách: bản vẽ, thư mục, lịch sử và thư viện nằm trong trình duyệt (guestStore.js)
+// thay vì trên server. Root bật/tắt cờ này; các hàm bên dưới tự đổi chỗ gọi.
+let guest = null;
+export const setGuestMode = (store) => {
+  guest = store || null;
+};
+export const isGuest = () => !!guest;
+const either =
+  (fn, local) =>
+  (...args) =>
+    guest ? guest[fn](...args) : local(...args);
+
 async function request(url, options) {
   const res = await fetch(url, options);
   const data = await res.json().catch(() => ({}));
@@ -34,24 +46,35 @@ const json = (method, body) => ({
 const url = (name) => `/api/drawings/${encodeURIComponent(name)}`;
 const folderUrl = (folder) => `/api/folders/${encodeURIComponent(folder)}`;
 
-export const listDrawings = () => request("/api/drawings");
-export const loadDrawing = (name) => request(url(name));
-export const saveDrawing = (name, body) => request(url(name), json("PUT", body));
-export const createDrawing = (name, body) => request(`${url(name)}?create=1`, json("PUT", body));
-export const renameDrawing = (name, to) => request(`${url(name)}/rename`, json("POST", { to }));
-export const trashDrawing = (name) => request(url(name), { method: "DELETE" });
-export const createFolder = (folder) => request(folderUrl(folder), { method: "PUT" });
-export const renameFolder = (folder, to) => request(`${folderUrl(folder)}/rename`, json("POST", { to }));
-export const trashFolder = (folder) => request(folderUrl(folder), { method: "DELETE" });
-export const loadLibrary = () => request("/api/library");
-export const saveLibrary = (body) => request("/api/library", json("PUT", body));
-export const loadLibraryFiles = () => request("/api/library-files");
-export const saveLibraryFile = (file) =>
-  request(`/api/library-files/${encodeURIComponent(file.id)}`, json("PUT", file));
-export const searchDrawings = (q, signal) => request(`/api/search?q=${encodeURIComponent(q)}`, { signal });
-export const listVersions = (name) => request(`${url(name)}/versions`);
-export const loadVersion = (name, at) => request(`${url(name)}/versions/${at}`);
-export const restoreVersion = (name, at) => request(`${url(name)}/versions/${at}/restore`, { method: "POST" });
+export const listDrawings = either("listDrawings", () => request("/api/drawings"));
+export const loadDrawing = either("loadDrawing", (name) => request(url(name)));
+export const saveDrawing = either("saveDrawing", (name, body) => request(url(name), json("PUT", body)));
+export const createDrawing = either("createDrawing", (name, body) =>
+  request(`${url(name)}?create=1`, json("PUT", body)),
+);
+export const renameDrawing = either("renameDrawing", (name, to) =>
+  request(`${url(name)}/rename`, json("POST", { to })),
+);
+export const trashDrawing = either("trashDrawing", (name) => request(url(name), { method: "DELETE" }));
+export const createFolder = either("createFolder", (folder) => request(folderUrl(folder), { method: "PUT" }));
+export const renameFolder = either("renameFolder", (folder, to) =>
+  request(`${folderUrl(folder)}/rename`, json("POST", { to })),
+);
+export const trashFolder = either("trashFolder", (folder) => request(folderUrl(folder), { method: "DELETE" }));
+export const loadLibrary = either("loadLibrary", () => request("/api/library"));
+export const saveLibrary = either("saveLibrary", (body) => request("/api/library", json("PUT", body)));
+export const loadLibraryFiles = either("loadLibraryFiles", () => request("/api/library-files"));
+export const saveLibraryFile = either("saveLibraryFile", (file) =>
+  request(`/api/library-files/${encodeURIComponent(file.id)}`, json("PUT", file)),
+);
+export const searchDrawings = either("searchDrawings", (q, signal) =>
+  request(`/api/search?q=${encodeURIComponent(q)}`, { signal }),
+);
+export const listVersions = either("listVersions", (name) => request(`${url(name)}/versions`));
+export const loadVersion = either("loadVersion", (name, at) => request(`${url(name)}/versions/${at}`));
+export const restoreVersion = either("restoreVersion", (name, at) =>
+  request(`${url(name)}/versions/${at}/restore`, { method: "POST" }),
+);
 
 // Tài khoản. /api/auth/me hỏng (server cũ chưa có) thì coi như chế độ local.
 export const getMe = () => request("/api/auth/me");
