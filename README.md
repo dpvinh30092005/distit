@@ -22,6 +22,90 @@ npm start
 
 Requires Node.js 20.19+ or 22.12+.
 
+## Deploy to a server
+
+Run Distit on a small Linux server so several people can use it from anywhere, each with their own account. On a server it has:
+
+- **Accounts**: sign in with Google or with an email and password. Anyone can sign up; the first account created becomes the admin.
+- **Private drawings**: each person sees and edits only their own drawings, folders, library and version history.
+- **Users page**: admins open it from the user menu in the sidebar to manage accounts.
+
+The scripts target Ubuntu 24.04 (for example an Oracle Cloud free VM with 1 GB RAM). [Caddy](https://caddyserver.com) serves HTTPS with a free Let's Encrypt certificate and passes requests to Distit, which listens only on `127.0.0.1:5180`. The app is built on your computer and uploaded, because a 1 GB server is too small to build it.
+
+### One-time setup
+
+1. **DNS**: add an A record for your domain (e.g. `distit.example.com`) pointing at the server's public IP.
+2. **Cloud firewall**: allow inbound TCP 80 and 443. On Oracle Cloud: Networking → Virtual cloud networks → your VCN → Security Lists → Default → Add Ingress Rules, source `0.0.0.0/0`, ports `80` and `443`. (The firewall inside the VM is opened by the setup script.)
+3. **`.deploy.env`** at the repo root (it is gitignored, never commit it):
+
+   ```bash
+   DEPLOY_HOST=ubuntu@<server IP>
+   DEPLOY_KEY=<path to your ssh private key>   # optional; D:/keys/server.key style paths work on Windows
+   DEPLOY_DOMAIN=distit.example.com
+   ```
+
+4. **Set up the server** (Git Bash on Windows, or a terminal on macOS/Linux, from the repo root):
+
+   ```bash
+   scripts/deploy.sh --setup
+   ```
+
+   This uploads `deploy/` and runs `deploy/setup-server.sh`, which adds a 2 GB swapfile, installs Node.js 24 and Caddy, turns on automatic security updates, creates the `distit` system user, the `distit` systemd service, `/etc/caddy/Caddyfile` and `/etc/distit/distit.env`, and opens ports 80/443. Running it again is safe; it never overwrites `distit.env`.
+5. **Settings**: optionally edit them on the server with `sudo nano /etc/distit/distit.env` (see the table below, and Google sign-in below).
+6. **Deploy**:
+
+   ```bash
+   scripts/deploy.sh
+   ```
+
+   Open `https://<your domain>` and create the first account: it becomes the admin.
+
+### Google sign-in (optional)
+
+1. In [Google Cloud Console](https://console.cloud.google.com), pick or create a project, then go to APIs & Services → OAuth consent screen and fill it in (External, app name, your email).
+2. APIs & Services → Credentials → Create credentials → OAuth client ID. Application type: **Web application**. Authorized redirect URI: `https://<your domain>/auth/google/callback`.
+3. Put the client ID and secret in `/etc/distit/distit.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, then run `sudo systemctl restart distit`.
+
+Without them, the sign-in page offers email and password only.
+
+### Server settings (`/etc/distit/distit.env`)
+
+| Variable | Value on the server | Meaning |
+|---|---|---|
+| `AUTH` | `1` | Turns on accounts. Without it Distit runs in the local single-user mode described above |
+| `PUBLIC_URL` | `https://<your domain>` | The address people use; needed for Google sign-in and secure cookies |
+| `DATA_DIR` | `/var/lib/distit` | Where accounts and everyone's drawings are stored |
+| `HOST` | `127.0.0.1` | Keep it local; Caddy is the only way in |
+| `PORT` | `5180` | Must match `deploy/Caddyfile` |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | empty | Google sign-in, see above |
+| `USER_QUOTA_MB` | `500` | Storage limit per user |
+| `KEEP_VERSIONS` | `50` | Older versions kept per drawing; `0` turns version history off |
+
+Run `sudo systemctl restart distit` after changing anything.
+
+### Data and backups
+
+Everything people create lives in `/var/lib/distit` (the code in `/opt/distit` can be replaced at any time). To back it up, copy that folder off the server, e.g. from your computer:
+
+```bash
+ssh ubuntu@<server IP> "sudo tar -czf - --exclude=distit/cache -C /var/lib distit" > distit-backup-$(date +%F).tar.gz
+```
+
+To restore, stop the service (`sudo systemctl stop distit`), extract the archive into `/var/lib`, run `sudo chown -R distit:distit /var/lib/distit` and start it again. `/var/lib/distit/cache` only holds the background-removal model, which is downloaded again when needed.
+
+### Updating
+
+Commit your changes, then run `scripts/deploy.sh` again. It builds locally, uploads a new release to `/opt/distit/releases/<time>-<commit>/`, installs packages there, switches `/opt/distit/current` to it and restarts the service. If the server does not answer within about 20 seconds it switches back to the previous release. The last 5 releases are kept. `--dirty` deploys uncommitted changes; `--pack-only` only builds and lists what would be uploaded.
+
+### Logs
+
+```bash
+ssh ubuntu@<server IP>
+journalctl -u distit -f          # Distit
+journalctl -u caddy -f           # HTTPS and certificates
+sudo systemctl status distit
+```
+
 ## Features
 
 - **Autosave**: the top-right corner shows `Saved hh:mm:ss`. `Ctrl+S` saves immediately.
@@ -66,7 +150,7 @@ On a touch screen the rename and delete buttons in the list are always shown, an
 | `DRAWINGS_DIR` | `./drawings` | Where drawings are stored (e.g. point it at OneDrive for backups) |
 | `KEEP_VERSIONS` | `50` | How many older versions to keep per drawing; `0` turns version history off |
 
-There is no login. With `HOST=0.0.0.0`, anyone on your network can view and edit your drawings.
+Run this way, there is no login. With `HOST=0.0.0.0`, anyone on your network can view and edit your drawings. For accounts, see [Deploy to a server](#deploy-to-a-server).
 
 ## Development
 

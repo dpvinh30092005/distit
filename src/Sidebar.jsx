@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import SearchBox from "./SearchBox.jsx";
+import UsersDialog from "./UsersDialog.jsx";
 
 // Bản vẽ và thư mục được gọi bằng đường dẫn tương đối dùng "/", ví dụ "DevOps/Kafka/Topic".
 export const parentOf = (p) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
@@ -100,12 +101,39 @@ export default function Sidebar({
   actions,
   beforeSearch,
   onOpenResult,
+  user,
+  onSignOut,
 }) {
   const tree = useMemo(() => buildTree(drawings, folders), [drawings, folders]);
   // Kéo thả: drag là thứ đang kéo, target là thư mục sẽ nhận ("" là gốc).
   const [drag, setDrag] = useState(null);
   const [target, setTarget] = useState(null);
   const [menu, setMenu] = useState(null);
+  // Chế độ tài khoản: menu người dùng ở chân cột và hộp thoại quản lý người dùng.
+  const [userMenu, setUserMenu] = useState(null);
+  const [usersOpen, setUsersOpen] = useState(false);
+
+  useEffect(() => {
+    if (!userMenu) return;
+    const close = (e) => {
+      if (e.type === "keydown" && e.key !== "Escape") return;
+      if (e.type === "pointerdown" && e.target.closest?.(".user-menu, .user-row")) return;
+      setUserMenu(null);
+    };
+    document.addEventListener("pointerdown", close, true);
+    document.addEventListener("keydown", close, true);
+    window.addEventListener("blur", close);
+    return () => {
+      document.removeEventListener("pointerdown", close, true);
+      document.removeEventListener("keydown", close, true);
+      window.removeEventListener("blur", close);
+    };
+  }, [userMenu]);
+
+  const toggleUserMenu = (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setUserMenu((m) => (m ? null : { x: r.left, bottom: window.innerHeight - r.top + 4 }));
+  };
 
   useEffect(() => {
     if (!menu) return;
@@ -326,11 +354,47 @@ export default function Sidebar({
         </ul>
         </SearchBox>
       )}
-      {open && dir && (
+      {open && dir && !user && (
         <div className="sidebar-foot" title={dir}>
           Saved in: {dir}
         </div>
       )}
+      {open && user && (
+        <div className="sidebar-foot user-foot">
+          <button
+            className={`user-row ${userMenu ? "shown" : ""}`}
+            onClick={toggleUserMenu}
+            title={user.email}
+            aria-haspopup="menu"
+            aria-expanded={!!userMenu}
+          >
+            <span className="user-avatar" aria-hidden="true">
+              {(user.name || user.email || "?").trim().charAt(0).toUpperCase()}
+            </span>
+            <span className="name">{user.name || user.email}</span>
+          </button>
+        </div>
+      )}
+      {userMenu && user && (
+        <div
+          className="folder-menu user-menu"
+          role="menu"
+          style={{ left: userMenu.x, bottom: userMenu.bottom }}
+          onKeyDown={(e) => e.stopPropagation()}
+        >
+          <div className="user-menu-email">{user.email}</div>
+          {user.role === "admin" &&
+            menuItem("Users", () => {
+              setUserMenu(null);
+              setUsersOpen(true);
+            })}
+          {menuItem("Sign out", () => {
+            setUserMenu(null);
+            onSignOut?.();
+          })}
+        </div>
+      )}
+      {usersOpen && user?.role === "admin" && <UsersDialog me={user} onClose={() => setUsersOpen(false)} />}
       {menu && (
         <div className="folder-menu" role="menu" style={{ left: menu.x, top: menu.y }}>
           {menuItem("New drawing here", () => actions.addDrawing(menu.path))}

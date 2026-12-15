@@ -1,0 +1,18 @@
+# Installed as /etc/caddy/Caddyfile by deploy/setup-server.sh, with the site name below
+# replaced by the real domain. Caddy gets and renews the HTTPS certificate itself.
+__DOMAIN__ {
+	encode zstd gzip
+
+	request_body {
+		max_size 110MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	reverse_proxy 127.0.0.1:5180
+}

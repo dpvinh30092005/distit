@@ -4,30 +4,42 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { sameEntry } from "./paths.js";
-import { createSearch } from "./search.js";
-import { createVersions } from "./versions.js";
+import { createAccounts } from "./auth/index.js";
+import { createSpace, createSpaces } from "./space.js";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 5180;
 // Chỉ nghe trên máy này. Đặt HOST=0.0.0.0 nếu muốn máy khác trong mạng LAN truy cập
-// (lưu ý: app không có đăng nhập, ai vào được cũng sửa được bản vẽ).
+// (lưu ý: ở chế độ máy cá nhân app không có đăng nhập, ai vào được cũng sửa được bản vẽ).
 const HOST = process.env.HOST || "127.0.0.1";
-const DRAWINGS_DIR = path.resolve(process.env.DRAWINGS_DIR || path.join(ROOT, "drawings"));
-const TRASH_DIR = path.join(DRAWINGS_DIR, ".trash");
-const LIBRARY_FILE = path.join(DRAWINGS_DIR, "library.excalidrawlib");
 const DIST_DIR = path.join(ROOT, "dist");
 const EXT = ".excalidraw";
 
-await mkdir(DRAWINGS_DIR, { recursive: true });
-
 const keepRaw = Number(process.env.KEEP_VERSIONS || 50);
-const versions = createVersions({
-  root: path.join(DRAWINGS_DIR, ".versions"),
-  trash: TRASH_DIR,
-  keep: Number.isInteger(keepRaw) && keepRaw >= 0 ? keepRaw : 50,
-  ext: EXT,
-});
+const KEEP = Number.isInteger(keepRaw) && keepRaw >= 0 ? keepRaw : 50;
+
+// AUTH=1: chế độ tài khoản (nhiều người, mỗi người một không gian riêng trong DATA_DIR).
+// Không đặt: chế độ máy cá nhân như trước, một thư mục DRAWINGS_DIR, không đăng nhập.
+const ACCOUNTS = /^(1|true|yes|on)$/i.test(process.env.AUTH || "");
+
+let PUBLIC_URL = null;
+if (ACCOUNTS) {
+  try {
+    const url = new URL(process.env.PUBLIC_URL || "");
+    if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("bad protocol");
+    PUBLIC_URL = url.origin;
+  } catch {
+    console.error("AUTH=1 needs PUBLIC_URL, for example PUBLIC_URL=https://distit.dpvinh.store");
+    process.exit(1);
+  }
+}
+const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(ROOT, "data"));
+const DRAWINGS_DIR = path.resolve(process.env.DRAWINGS_DIR || path.join(ROOT, "drawings"));
+
+const quotaRaw = Number(process.env.USER_QUOTA_MB || 500);
+const QUOTA_MB = Number.isFinite(quotaRaw) && quotaRaw > 0 ? quotaRaw : 500;
+// Hạn mức chỉ áp dụng ở chế độ tài khoản.
+const QUOTA = ACCOUNTS ? Math.floor(QUOTA_MB * 1024 * 1024) : 0;
 
 const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 
@@ -56,31 +68,6 @@ function cleanPath(raw) {
   return parts.join("/");
 }
 
-const parentOf = (rel) => (rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "");
-const baseOf = (rel) => rel.slice(rel.lastIndexOf("/") + 1);
-const dirOf = (rel) => path.join(DRAWINGS_DIR, ...rel.split("/"));
-const fileOf = (rel) => dirOf(rel) + EXT;
-// "to" đã có người ở chưa? Đổi tên chỉ khác hoa thường trên Windows/macOS thì "to" chính là
-// "from", không tính là trùng; trên Linux thì đó là hai bản vẽ khác nhau và phải chặn.
-const taken = async (from, to) => existsSync(to) && !(await sameEntry(from, to));
-// child nằm trong folder? Khác hoa thường chỉ tính là trong khi hệ điều hành coi là cùng chỗ.
-async function isInside(child, folder) {
-  const head = child.slice(0, folder.length);
-  if (child[folder.length] !== "/" || head.toLowerCase() !== folder.toLowerCase()) return false;
-  return head === folder || sameEntry(dirOf(head), dirOf(folder));
-}
-
-function stamp() {
-  return new Date().toISOString().replace(/[:.]/g, "-");
-}
-
-// Xóa = chuyển vào drawings/.trash (giữ nguyên cây thư mục), để còn lấy lại được.
-async function moveToTrash(src, rel, ext = "") {
-  const dest = path.join(TRASH_DIR, ...parentOf(rel).split("/").filter(Boolean));
-  await mkdir(dest, { recursive: true });
-  await rename(src, path.join(dest, `${baseOf(rel)} (${stamp()})${ext}`));
-}
-
 // Ghi ra file tạm rồi đổi tên, để mất điện giữa chừng không làm hỏng bản vẽ cũ.
 async function writeDrawing(file, text) {
   const tmp = `${file}.${process.pid}.tmp`;
@@ -88,10 +75,49 @@ async function writeDrawing(file, text) {
   await rename(tmp, file);
 }
 
-const search = createSearch(fileOf);
+// Hạn mức dung lượng: trả về số byte sẽ tăng thêm nếu ghi "text" đè lên "file", hoặc null
+// nếu vượt hạn mức (khi đó đã trả 413). Ghi xong thì gọi req.space.grow(số byte đó).
+async function roomFor(req, res, file, text) {
+  if (!QUOTA) return 0;
+  const old = existsSync(file) ? (await stat(file)).size : 0;
+  const delta = Buffer.byteLength(text, "utf8") - old;
+  if (delta > 0 && (await req.space.usage()) + delta > QUOTA) {
+    res.status(413).json({ error: `Your storage is full (${QUOTA_MB} MB).` });
+    return null;
+  }
+  return delta;
+}
 
 const app = express();
-app.use(express.json({ limit: "500mb" }));
+
+if (ACCOUNTS) {
+  app.set("trust proxy", "loopback"); // Caddy chạy cùng máy, đứng trước server
+  const google =
+    process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
+      ? { clientId: process.env.GOOGLE_CLIENT_ID, clientSecret: process.env.GOOGLE_CLIENT_SECRET }
+      : null;
+  const accounts = await createAccounts({
+    dataDir: DATA_DIR,
+    publicUrl: PUBLIC_URL,
+    google,
+    spaces: createSpaces({ dir: path.join(DATA_DIR, "users"), keep: KEEP, ext: EXT }),
+    deletedDir: path.join(DATA_DIR, "deleted"),
+  });
+  accounts.mount(app);
+  // Kiểm tra đăng nhập trước khi đọc body, để người lạ không bắt server đọc cả trăm MB.
+  app.use(["/api", "/bg-assets"], accounts.requireUser);
+  app.use(express.json({ limit: "100mb" }));
+  accounts.mountAdmin(app);
+} else {
+  await mkdir(DRAWINGS_DIR, { recursive: true });
+  const local = createSpace({ root: DRAWINGS_DIR, keep: KEEP, ext: EXT });
+  app.use(express.json({ limit: "500mb" }));
+  app.get("/api/auth/me", (_req, res) => res.json({ mode: "local" }));
+  app.use("/api", (req, _res, next) => {
+    req.space = local;
+    next();
+  });
+}
 
 app.param("name", (req, res, next, raw) => {
   const name = cleanPath(raw);
@@ -123,88 +149,102 @@ async function walk(dir, prefix, out) {
   }
 }
 
-app.get("/api/drawings", async (_req, res) => {
+// Mọi route bên dưới làm việc trong req.space: không gian của người đang đăng nhập (chế độ
+// tài khoản) hoặc DRAWINGS_DIR (chế độ máy cá nhân).
+app.get("/api/drawings", async (req, res) => {
   const out = { folders: [], drawings: [] };
-  await walk(DRAWINGS_DIR, "", out);
+  await walk(req.space.root, "", out);
   out.drawings.sort((a, b) => b.updatedAt - a.updatedAt);
-  res.json({ dir: DRAWINGS_DIR, ...out });
+  // Chế độ tài khoản không lộ đường dẫn trên server.
+  res.json(ACCOUNTS ? out : { dir: req.space.root, ...out });
 });
 
 app.get("/api/drawings/:name", async (req, res) => {
-  const file = fileOf(req.drawing);
+  const file = req.space.fileOf(req.drawing);
   if (!existsSync(file)) return res.status(404).json({ error: "Drawing not found" });
   res.type("json").send(await readFile(file, "utf8"));
 });
 
 app.put("/api/drawings/:name", async (req, res) => {
-  const file = fileOf(req.drawing);
+  const { space } = req;
+  const file = space.fileOf(req.drawing);
   // ?create=1: tạo mới, không được ghi đè bản vẽ đang có.
   if (req.query.create) {
     if (existsSync(file)) return res.status(409).json({ error: "A drawing with that name already exists" });
-    await mkdir(path.dirname(file), { recursive: true });
   } else if (!existsSync(path.dirname(file))) {
     // Lưu thường thì không tạo thư mục: nếu thư mục vừa bị đổi tên hay xóa, một lần lưu
     // đến muộn sẽ báo lỗi thay vì tạo lại thư mục cũ.
     return res.status(404).json({ error: "The folder of this drawing no longer exists" });
   }
+  const text = JSON.stringify(req.body, null, 2);
+  const delta = await roomFor(req, res, file, text);
+  if (delta === null) return;
+  if (req.query.create) await mkdir(path.dirname(file), { recursive: true });
   // Không giữ được bản cũ (ví dụ đầy đĩa) thì vẫn phải lưu bản mới.
-  await versions.save(req.drawing, file).catch((err) => console.error("Could not keep a version:", err.message));
-  await writeDrawing(file, JSON.stringify(req.body, null, 2));
+  await space.versions.save(req.drawing, file).catch((err) => console.error("Could not keep a version:", err.message));
+  await writeDrawing(file, text);
+  space.grow(delta);
   res.json({ ok: true, savedAt: Date.now() });
 });
 
 app.get("/api/drawings/:name/versions", async (req, res) => {
-  res.json({ versions: await versions.list(req.drawing) });
+  res.json({ versions: await req.space.versions.list(req.drawing) });
 });
 
 app.get("/api/drawings/:name/versions/:at", async (req, res) => {
-  const text = await versions.read(req.drawing, req.params.at);
+  const text = await req.space.versions.read(req.drawing, req.params.at);
   if (text === null) return res.status(404).json({ error: "Version not found" });
   res.type("json").send(text);
 });
 
 // Khôi phục bản cũ. Bản hiện tại được giữ lại trước, nên khôi phục nhầm vẫn quay lại được.
 app.post("/api/drawings/:name/versions/:at/restore", async (req, res) => {
-  const file = fileOf(req.drawing);
-  const text = await versions.read(req.drawing, req.params.at);
+  const { space } = req;
+  const file = space.fileOf(req.drawing);
+  const text = await space.versions.read(req.drawing, req.params.at);
   if (text === null || !existsSync(file)) return res.status(404).json({ error: "Version not found" });
-  await versions.save(req.drawing, file, true);
+  const delta = await roomFor(req, res, file, text);
+  if (delta === null) return;
+  await space.versions.save(req.drawing, file, true);
   await writeDrawing(file, text);
+  space.grow(delta);
   res.json({ ok: true });
 });
 
 app.get("/api/search", async (req, res) => {
   const out = { folders: [], drawings: [] };
-  await walk(DRAWINGS_DIR, "", out);
+  await walk(req.space.root, "", out);
   out.drawings.sort((a, b) => b.updatedAt - a.updatedAt);
-  res.json({ results: await search(String(req.query.q || ""), out.drawings) });
+  res.json({ results: await req.space.search(String(req.query.q || ""), out.drawings) });
 });
 
 // Đổi tên hoặc chuyển bản vẽ sang thư mục khác: "to" là đường dẫn mới đầy đủ.
 app.post("/api/drawings/:name/rename", async (req, res) => {
+  const { space } = req;
   const to = cleanPath(req.body?.to);
   if (!to) return res.status(400).json({ error: "Invalid new name" });
-  const from = fileOf(req.drawing);
+  const from = space.fileOf(req.drawing);
   if (!existsSync(from)) return res.status(404).json({ error: "Drawing not found" });
-  if (await taken(from, fileOf(to))) {
+  if (await space.taken(from, space.fileOf(to))) {
     return res.status(409).json({ error: "A drawing with that name already exists there" });
   }
-  await mkdir(path.dirname(fileOf(to)), { recursive: true });
-  await rename(from, fileOf(to));
-  await versions.moveDrawing(req.drawing, to);
+  await mkdir(path.dirname(space.fileOf(to)), { recursive: true });
+  await rename(from, space.fileOf(to));
+  await space.versions.moveDrawing(req.drawing, to);
   res.json({ ok: true, name: to });
 });
 
 app.delete("/api/drawings/:name", async (req, res) => {
-  const file = fileOf(req.drawing);
+  const { space } = req;
+  const file = space.fileOf(req.drawing);
   if (!existsSync(file)) return res.status(404).json({ error: "Drawing not found" });
-  await moveToTrash(file, req.drawing, EXT);
-  await versions.trashDrawing(req.drawing);
+  await space.moveToTrash(file, req.drawing, EXT);
+  await space.versions.trashDrawing(req.drawing);
   res.json({ ok: true });
 });
 
 app.put("/api/folders/:folder", async (req, res) => {
-  const dir = dirOf(req.folder);
+  const dir = req.space.dirOf(req.folder);
   if (existsSync(dir)) return res.status(409).json({ error: "A folder with that name already exists" });
   await mkdir(dir, { recursive: true });
   res.json({ ok: true, path: req.folder });
@@ -212,57 +252,65 @@ app.put("/api/folders/:folder", async (req, res) => {
 
 // Đổi tên hoặc chuyển thư mục (cùng mọi thứ bên trong): "to" là đường dẫn mới đầy đủ.
 app.post("/api/folders/:folder/rename", async (req, res) => {
+  const { space } = req;
   const to = cleanPath(req.body?.to);
   if (!to) return res.status(400).json({ error: "Invalid folder name" });
-  const from = dirOf(req.folder);
+  const from = space.dirOf(req.folder);
   if (!existsSync(from) || !(await stat(from)).isDirectory()) {
     return res.status(404).json({ error: "Folder not found" });
   }
-  if (await isInside(to, req.folder)) {
+  if (await space.isInside(to, req.folder)) {
     return res.status(400).json({ error: "Cannot move a folder into itself" });
   }
-  if (await taken(from, dirOf(to))) {
+  if (await space.taken(from, space.dirOf(to))) {
     return res.status(409).json({ error: "A folder with that name already exists there" });
   }
-  await mkdir(path.dirname(dirOf(to)), { recursive: true });
-  await rename(from, dirOf(to));
-  await versions.moveFolder(req.folder, to);
+  await mkdir(path.dirname(space.dirOf(to)), { recursive: true });
+  await rename(from, space.dirOf(to));
+  await space.versions.moveFolder(req.folder, to);
   res.json({ ok: true, path: to });
 });
 
 app.delete("/api/folders/:folder", async (req, res) => {
-  const dir = dirOf(req.folder);
+  const { space } = req;
+  const dir = space.dirOf(req.folder);
   if (!existsSync(dir)) return res.status(404).json({ error: "Folder not found" });
-  await moveToTrash(dir, req.folder);
-  await versions.trashFolder(req.folder);
+  await space.moveToTrash(dir, req.folder);
+  await space.versions.trashFolder(req.folder);
   res.json({ ok: true });
 });
 
-// Thư viện hình (library) dùng chung cho mọi bản vẽ.
-app.get("/api/library", async (_req, res) => {
-  if (!existsSync(LIBRARY_FILE)) return res.json({ libraryItems: [] });
-  res.type("json").send(await readFile(LIBRARY_FILE, "utf8"));
+// Thư viện hình (library) dùng chung cho mọi bản vẽ (của cùng một người).
+app.get("/api/library", async (req, res) => {
+  const file = req.space.libraryFile;
+  if (!existsSync(file)) return res.json({ libraryItems: [] });
+  res.type("json").send(await readFile(file, "utf8"));
 });
 
 app.put("/api/library", async (req, res) => {
-  const tmp = `${LIBRARY_FILE}.${process.pid}.tmp`;
-  await writeFile(tmp, JSON.stringify(req.body, null, 2), "utf8");
-  await rename(tmp, LIBRARY_FILE);
+  const file = req.space.libraryFile;
+  const text = JSON.stringify(req.body, null, 2);
+  const delta = await roomFor(req, res, file, text);
+  if (delta === null) return;
+  const tmp = `${file}.${process.pid}.tmp`;
+  await writeFile(tmp, text, "utf8");
+  await rename(tmp, file);
+  req.space.grow(delta);
   res.json({ ok: true });
 });
 
 // File ảnh của các item trong thư viện hình. Excalidraw chỉ lưu phần tử trong thư viện,
 // còn dữ liệu ảnh thì app tự giữ ở đây, mỗi ảnh 1 file JSON.
-const LIBRARY_FILES_DIR = path.join(DRAWINGS_DIR, "library-files");
 const FILE_ID = /^[\w-]{1,120}$/;
 
-app.get("/api/library-files", async (_req, res) => {
-  if (!existsSync(LIBRARY_FILES_DIR)) return res.json({});
-  const names = (await readdir(LIBRARY_FILES_DIR)).filter((n) => n.endsWith(".json"));
+app.get("/api/library-files", async (req, res) => {
+  const dir = req.space.libraryFilesDir;
+  if (!existsSync(dir)) return res.json({});
+  const names = (await readdir(dir)).filter((n) => n.endsWith(".json"));
   const files = {};
   for (const n of names) {
     try {
-      const f = JSON.parse(await readFile(path.join(LIBRARY_FILES_DIR, n), "utf8"));
+      const f = JSON.parse(await readFile(path.join(dir, n), "utf8"));
       if (f?.id && f?.dataURL) files[f.id] = f;
     } catch {
       // bỏ qua file hỏng, không làm hỏng cả thư viện
@@ -277,11 +325,16 @@ app.put("/api/library-files/:id", async (req, res) => {
   if (!FILE_ID.test(id) || typeof dataURL !== "string" || !dataURL.startsWith("data:")) {
     return res.status(400).json({ error: "Invalid image file" });
   }
-  await mkdir(LIBRARY_FILES_DIR, { recursive: true });
-  const file = path.join(LIBRARY_FILES_DIR, `${id}.json`);
+  const dir = req.space.libraryFilesDir;
+  const file = path.join(dir, `${id}.json`);
+  const text = JSON.stringify({ id, mimeType, dataURL, created: created || Date.now() });
+  const delta = await roomFor(req, res, file, text);
+  if (delta === null) return;
+  await mkdir(dir, { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  await writeFile(tmp, JSON.stringify({ id, mimeType, dataURL, created: created || Date.now() }), "utf8");
+  await writeFile(tmp, text, "utf8");
   await rename(tmp, file);
+  req.space.grow(delta);
   res.json({ ok: true });
 });
 
@@ -315,7 +368,8 @@ app.get("/bg-assets/*file", async (req, res) => {
 app.use("/api", (_req, res) => res.status(404).json({ error: "No such API" }));
 
 if (existsSync(DIST_DIR)) {
-  app.use(express.static(DIST_DIR));
+  // extensions: /privacy trả về privacy.html (link chính sách khai báo với Google).
+  app.use(express.static(DIST_DIR, { extensions: ["html"] }));
   app.get(/.*/, (_req, res) => res.sendFile(path.join(DIST_DIR, "index.html")));
 } else {
   app.get(/.*/, (_req, res) =>
@@ -339,7 +393,12 @@ function openBrowser() {
 
 const server = app.listen(PORT, HOST, () => {
   console.log(`Distit is running at ${URL_LOCAL}`);
-  console.log(`Drawings are saved in: ${DRAWINGS_DIR}`);
+  if (ACCOUNTS) {
+    console.log(`Accounts mode for ${PUBLIC_URL}. Data is saved in: ${DATA_DIR}`);
+    console.log(`Google sign-in: ${process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET ? "on" : "off"}`);
+  } else {
+    console.log(`Drawings are saved in: ${DRAWINGS_DIR}`);
+  }
   openBrowser();
 });
 
