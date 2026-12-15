@@ -21,15 +21,18 @@ const either =
   (...args) =>
     guest ? guest[fn](...args) : local(...args);
 
+// Đăng nhập/đăng ký tự xử lý lỗi của mình; 403 ở trang quản trị là lỗi quyền, không phải bị khóa.
+function signedOut(url, status) {
+  if (!accounts || !unauthorized || url.startsWith("/api/auth/")) return;
+  if (status === 401) unauthorized("expired");
+  else if (status === 403 && !url.startsWith("/api/admin/")) unauthorized("disabled");
+}
+
 async function request(url, options) {
   const res = await fetch(url, options);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    // Đăng nhập/đăng ký tự xử lý lỗi của mình; 403 ở trang quản trị là lỗi quyền, không phải bị khóa.
-    if (accounts && unauthorized && !url.startsWith("/api/auth/")) {
-      if (res.status === 401) unauthorized("expired");
-      else if (res.status === 403 && !url.startsWith("/api/admin/")) unauthorized("disabled");
-    }
+    signedOut(url, res.status);
     throw new Error(data.error || `Error ${res.status}`);
   }
   return data;
@@ -71,10 +74,85 @@ export const searchDrawings = either("searchDrawings", (q, signal) =>
   request(`/api/search?q=${encodeURIComponent(q)}`, { signal }),
 );
 export const listVersions = either("listVersions", (name) => request(`${url(name)}/versions`));
-export const loadVersion = either("loadVersion", (name, at) => request(`${url(name)}/versions/${at}`));
+export const loadVersion = either("loadVersion", async (name, at) =>
+  withImages(await request(`${url(name)}/versions/${at}`)),
+);
 export const restoreVersion = either("restoreVersion", (name, at) =>
   request(`${url(name)}/versions/${at}/restore`, { method: "POST" }),
 );
+
+// ---- Ảnh ----
+// Chế độ tài khoản: ảnh không đi kèm bản vẽ mà nằm riêng trên server (images.js), mỗi ảnh tải
+// lên một lần và trình duyệt giữ lại. Chế độ máy cá nhân và khách vẫn để ảnh trong bản vẽ.
+export const imagesApart = () => accounts && !guest;
+
+const imageUrl = (id) => `/api/images/${encodeURIComponent(id)}`;
+
+const blobToDataURL = (blob) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+
+async function imageFetch(id, options) {
+  const res = await fetch(imageUrl(id), options);
+  if (!res.ok && res.status !== 404) {
+    signedOut(imageUrl(id), res.status);
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || `Error ${res.status}`);
+  }
+  return res;
+}
+
+export const hasImage = async (id) => (await imageFetch(id, { method: "HEAD" })).ok;
+
+// Trả về dữ liệu ảnh theo dạng của Excalidraw, hoặc null nếu server không có.
+export async function loadImage(id) {
+  const res = await imageFetch(id);
+  if (!res.ok) return null;
+  const blob = await res.blob();
+  return { id, mimeType: blob.type, dataURL: await blobToDataURL(blob), created: Date.now() };
+}
+
+export async function saveImage(file) {
+  const blob = await (await fetch(file.dataURL)).blob();
+  await imageFetch(file.id, {
+    method: "PUT",
+    headers: { "Content-Type": file.mimeType || blob.type },
+    body: blob,
+  });
+}
+
+// Các ảnh mà bản vẽ dùng nhưng chưa có dữ liệu.
+export const missingImages = (elements, files) => [
+  ...new Set(
+    (elements || [])
+      .filter((e) => !e.isDeleted && e.type === "image" && e.fileId && !files?.[e.fileId])
+      .map((e) => e.fileId),
+  ),
+];
+
+// Chạy fn cho từng mục, tối đa "limit" việc cùng lúc.
+export async function eachLimited(items, limit, fn) {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) await fn(items[next++]);
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
+
+// Bản cũ trong lịch sử cần đủ ảnh để vẽ bản xem trước.
+async function withImages(data) {
+  if (!imagesApart()) return data;
+  const files = { ...(data.files || {}) };
+  await eachLimited(missingImages(data.elements, files), 4, async (id) => {
+    const file = await loadImage(id).catch(() => null);
+    if (file) files[id] = file;
+  });
+  return { ...data, files };
+}
 
 // Tài khoản. /api/auth/me hỏng (server cũ chưa có) thì coi như chế độ local.
 export const getMe = () => request("/api/auth/me");

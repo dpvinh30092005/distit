@@ -23,8 +23,23 @@ export function createVersions({ root, trash, keep, ext }) {
   const folderDir = (rel) => path.join(root, ...rel.split("/"));
   const fileFor = (rel, at) => path.join(drawingDir(rel), `${at}.json.gz`);
 
+  // Nén và ghi bản cũ tốn thời gian (file lớn mất cả giây trên máy chủ yếu), nên làm sau khi đã
+  // trả lời trình duyệt. Mọi việc với .versions đi qua hàng đợi này theo thứ tự, để đọc, dời
+  // hay xóa lịch sử luôn thấy những bản vừa giữ.
+  let queue = Promise.resolve();
+  const later = (job) => {
+    queue = queue.then(job).catch((err) => console.error("Could not keep a version:", err.message));
+    return queue;
+  };
+  const settled = () => queue;
+
   // Các bản cũ, mới nhất trước. Mỗi bản gọi bằng thời điểm nó được lưu (ms).
   async function list(rel) {
+    await settled();
+    return listNow(rel);
+  }
+
+  async function listNow(rel) {
     const dir = drawingDir(rel);
     if (!existsSync(dir)) return [];
     const ids = (await readdir(dir)).map((n) => FILE.exec(n)?.[1]).filter(Boolean);
@@ -35,7 +50,7 @@ export function createVersions({ root, trash, keep, ext }) {
   async function prune(rel) {
     const days = new Set();
     let kept = 0;
-    for (const at of await list(rel)) {
+    for (const at of await listNow(rel)) {
       const day = new Date(at).toDateString();
       const old = Date.now() - at > DAY;
       if (kept >= keep || (old && days.has(day))) {
@@ -48,23 +63,30 @@ export function createVersions({ root, trash, keep, ext }) {
   }
 
   // Giữ lại nội dung đang có của file. force: giữ ngay, không chờ đủ 5 phút.
+  // Trả về ngay khi đã đọc xong bản cũ (nên ghi đè file ngay sau đó là an toàn); phần nén và
+  // ghi chạy tiếp trong hàng đợi.
   async function save(rel, file, force = false) {
     if (!keep || !existsSync(file)) return;
+    await settled();
     const at = Math.round((await stat(file)).mtimeMs);
-    const ids = await list(rel);
+    const ids = await listNow(rel);
     if (ids.includes(at)) return;
     const due = !ids.length || at - ids[0] >= GAP || Date.now() - at >= IDLE;
     if (!force && !due) return;
-    await mkdir(drawingDir(rel), { recursive: true });
-    const dest = fileFor(rel, at);
-    const tmp = `${dest}.${process.pid}.tmp`;
-    await writeFile(tmp, await gzip(await readFile(file)));
-    await rename(tmp, dest);
-    await prune(rel);
+    const old = await readFile(file);
+    later(async () => {
+      await mkdir(drawingDir(rel), { recursive: true });
+      const dest = fileFor(rel, at);
+      const tmp = `${dest}.${process.pid}.tmp`;
+      await writeFile(tmp, await gzip(old));
+      await rename(tmp, dest);
+      await prune(rel);
+    });
   }
 
   async function read(rel, at) {
     if (!/^\d{10,16}$/.test(at)) return null;
+    await settled();
     const file = fileFor(rel, at);
     return existsSync(file) ? (await gunzip(await readFile(file))).toString("utf8") : null;
   }
@@ -89,9 +111,9 @@ export function createVersions({ root, trash, keep, ext }) {
     list,
     save,
     read,
-    moveDrawing: (from, to) => move(drawingDir(from), drawingDir(to)),
-    moveFolder: (from, to) => move(folderDir(from), folderDir(to)),
-    trashDrawing: (rel) => toTrash(drawingDir(rel)),
-    trashFolder: (rel) => toTrash(folderDir(rel)),
+    moveDrawing: (from, to) => later(() => move(drawingDir(from), drawingDir(to))),
+    moveFolder: (from, to) => later(() => move(folderDir(from), folderDir(to))),
+    trashDrawing: (rel) => later(() => toTrash(drawingDir(rel))),
+    trashFolder: (rel) => later(() => toTrash(folderDir(rel))),
   };
 }
