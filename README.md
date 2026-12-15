@@ -25,6 +25,7 @@ Running instance: <https://distit.dpvinh.store>
 - **Images**: crop, background removal in the browser, screen capture, sharper images than stock Excalidraw.
 - **Shared shape library**: images allowed, plus the public libraries from libraries.excalidraw.com.
 - **Accounts on a server**: sign in with Google or email and password, private drawings per person, an admin page to manage users.
+- **Guest mode**: use it on a server without an account; drawings stay in your browser.
 - **Windows, macOS, Linux, iPad and iPhone**.
 
 ## Quick start
@@ -156,6 +157,8 @@ Run Distit on a small Linux server so several people can use it from anywhere, e
 - **Accounts**: sign in with Google or with email and password. Anyone can sign up; the first account created becomes the admin.
 - **Private drawings**: each person sees and edits only their own drawings, folders, library and version history, up to a storage limit.
 - **Users page**: admins open it from the user menu in the sidebar to disable, promote or delete accounts. A deleted account's drawings are moved aside, not erased.
+- **Guest mode**: people can also use it without an account (see [Guest mode](#guest-mode)).
+- **Search engines and link previews**: the sign-in page has a title, description, canonical link and Open Graph tags with a preview image, all pointing at `PUBLIC_URL`. The server also serves `robots.txt` (which keeps `/api/` and `/auth/` out of search engines) and `sitemap.xml`.
 
 ### How it fits together
 
@@ -202,6 +205,14 @@ Optional. Without it, the sign-in page offers email and password only.
 3. **Audience**: External, then **Publish app** so any Google account can sign in. Distit only asks for basic profile and email, so no verification is needed.
 4. **Clients** → Create client → **Web application**, with authorized JavaScript origin `https://<your domain>` and redirect URI `https://<your domain>/auth/google/callback`.
 5. Put the client ID and secret in `/etc/distit/distit.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, then run `sudo systemctl restart distit`.
+
+### Guest mode
+
+The sign-in card has a **Use without an account** button. Guests get the whole app, but their drawings, folders, version history and shape library are stored in the browser (IndexedDB), not on the server; only the check for which mode the site runs in reaches the server. The browser remembers the choice, so the next visit opens straight into guest mode. Signing in always takes priority.
+
+- The sidebar shows **Guest · This browser only**. Its menu has **Sign in or create an account**.
+- Guest drawings are not copied to an account when you sign in. They stay in the browser and come back when you choose guest mode again.
+- Clearing site data, using a private window or switching browsers loses them. To keep drawings safe or use them on several devices, create an account.
 
 ### Server settings
 
@@ -253,6 +264,9 @@ sudo systemctl status distit
 - Passwords are hashed with scrypt; sessions are random tokens in an HttpOnly, SameSite=Lax, Secure cookie, and only their hashes are stored.
 - Sign-in is limited to 10 tries per 15 minutes per IP and per email; sign-up to 5 per hour per IP.
 - Requests that change data must come from the site's own origin.
+- Every API request is limited to the signed-in person's own folder. Drawing and folder names are checked so they cannot reach outside it (no `..`, backslashes, absolute paths or names starting with a dot).
+- Admin routes are refused for anyone who is not an admin. Disabling an account signs it out everywhere.
+- Other sites cannot show Distit inside a frame (`X-Frame-Options: DENY` and `frame-ancestors 'none'`), which blocks clickjacking.
 - Sign-up does not verify email addresses. Accounts can be disabled from the Users page.
 
 ## Development
@@ -282,8 +296,8 @@ Open <http://localhost:5173>. Run `npm run build` when you are done, so `npm sta
 | `space.js` | One user's drawing folder: paths, versions, search, trash, storage use |
 | `versions.js`, `search.js`, `paths.js` | Version history, full-text search, path helpers |
 | `auth/` | Accounts: users and sessions store, passwords, Google sign-in, admin API |
-| `src/` | React client; `Root.jsx` picks local or accounts mode, `App.jsx` is the editor |
-| `public/` | Favicon and the privacy page |
+| `src/` | React client; `Root.jsx` picks local, accounts or guest mode, `App.jsx` is the editor, `api.js` talks to the server, `guestStore.js` stores guest data in the browser |
+| `public/` | Favicon, link-preview image (`og-image.png`) and the privacy page |
 | `scripts/` | Build patches and `deploy.sh` |
 | `deploy/` | Server setup script, systemd unit, Caddyfile, example settings |
 | `start.bat`, `start.command`, `start.sh` | One-click start on Windows, macOS, Linux |
