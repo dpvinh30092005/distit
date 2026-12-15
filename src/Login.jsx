@@ -48,7 +48,8 @@ const GoogleMark = () => (
 );
 
 // overlay: App vẫn còn mở bên dưới (hết phiên giữa chừng), nên phủ kín lên trên nó.
-export default function Login({ google, notice, overlay, onSignedIn }) {
+// onGuest: có thì hiện nút dùng không cần tài khoản (không hiện khi đang phủ lên App đã mở).
+export default function Login({ google, notice, overlay, onSignedIn, onGuest }) {
   const [mode, setMode] = useState("signin");
   const [error, setError] = useState(() => takeAuthError() || notice || "");
   const [pending, setPending] = useState(false);
@@ -150,6 +151,15 @@ export default function Login({ google, notice, overlay, onSignedIn }) {
             {signUp ? "Sign in" : "Create an account"}
           </button>
         </p>
+
+        {onGuest && (
+          <div className="auth-guest">
+            <button type="button" className="auth-guest-button" onClick={onGuest}>
+              Use without an account
+            </button>
+            <small>Your drawings stay in this browser only.</small>
+          </div>
+        )}
       </div>
     </div>
   );

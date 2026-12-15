@@ -665,7 +665,7 @@ export default function App({ user, onSignOut }) {
         if (pick) await openDrawing(pick.name);
         else await createNew(list);
       } catch (err) {
-        setError(`Cannot reach the server: ${err.message}`);
+        setError(`${api.isGuest() ? "Cannot open the drawings saved in this browser" : "Cannot reach the server"}: ${err.message}`);
       }
     })();
     // Chỉ chạy một lần khi mở trang.

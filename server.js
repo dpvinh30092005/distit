@@ -90,6 +90,13 @@ async function roomFor(req, res, file, text) {
 
 const app = express();
 
+// Không cho trang khác nhúng Distit vào khung (iframe) để lừa người dùng bấm (clickjacking).
+app.use((_req, res, next) => {
+  res.set("X-Frame-Options", "DENY");
+  res.set("Content-Security-Policy", "frame-ancestors 'none'");
+  next();
+});
+
 if (ACCOUNTS) {
   app.set("trust proxy", "loopback"); // Caddy chạy cùng máy, đứng trước server
   const google =
@@ -105,7 +112,8 @@ if (ACCOUNTS) {
   });
   accounts.mount(app);
   // Kiểm tra đăng nhập trước khi đọc body, để người lạ không bắt server đọc cả trăm MB.
-  app.use(["/api", "/bg-assets"], accounts.requireUser);
+  // /bg-assets (model tách nền, công khai trên CDN) để ngỏ cho khách dùng không cần tài khoản.
+  app.use("/api", accounts.requireUser);
   app.use(express.json({ limit: "100mb" }));
   accounts.mountAdmin(app);
 } else {
@@ -367,10 +375,35 @@ app.get("/bg-assets/*file", async (req, res) => {
 
 app.use("/api", (_req, res) => res.status(404).json({ error: "No such API" }));
 
+// Địa chỉ gốc của trang, dùng cho thẻ SEO (link xem trước, canonical) và sitemap.
+const siteOrigin = (req) => PUBLIC_URL || `${req.protocol}://${req.get("host")}`;
+
+// Chế độ máy cá nhân là đồ riêng, không cho máy tìm kiếm lập chỉ mục.
+app.get("/robots.txt", (req, res) => {
+  const lines = ACCOUNTS
+    ? ["User-agent: *", "Allow: /", "Disallow: /api/", "Disallow: /auth/", "", `Sitemap: ${siteOrigin(req)}/sitemap.xml`]
+    : ["User-agent: *", "Disallow: /"];
+  res.type("text").send(lines.join("\n") + "\n");
+});
+
+app.get("/sitemap.xml", (req, res) => {
+  const urls = ["/", "/privacy"].map((p) => `  <url><loc>${siteOrigin(req)}${p}</loc></url>`);
+  res
+    .type("application/xml")
+    .send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>\n`);
+});
+
 if (existsSync(DIST_DIR)) {
+  let indexHtml = null;
+  const sendIndex = async (req, res) => {
+    indexHtml ??= await readFile(path.join(DIST_DIR, "index.html"), "utf8");
+    res.type("html").set("Cache-Control", "no-cache").send(indexHtml.replaceAll("__ORIGIN__", siteOrigin(req)));
+  };
+  app.get("/index.html", sendIndex);
   // extensions: /privacy trả về privacy.html (link chính sách khai báo với Google).
-  app.use(express.static(DIST_DIR, { extensions: ["html"] }));
-  app.get(/.*/, (_req, res) => res.sendFile(path.join(DIST_DIR, "index.html")));
+  // index: false để "/" đi qua sendIndex, nơi điền địa chỉ thật vào thẻ SEO.
+  app.use(express.static(DIST_DIR, { extensions: ["html"], index: false }));
+  app.get(/.*/, sendIndex);
 } else {
   app.get(/.*/, (_req, res) =>
     res.status(503).type("text").send("The UI is not built yet. Run: npm run build"),

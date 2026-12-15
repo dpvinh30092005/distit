@@ -364,7 +364,7 @@ export default function Sidebar({
           <button
             className={`user-row ${userMenu ? "shown" : ""}`}
             onClick={toggleUserMenu}
-            title={user.email}
+            title={user.guest ? "Your drawings are saved only in this browser" : user.email}
             aria-haspopup="menu"
             aria-expanded={!!userMenu}
           >
@@ -372,6 +372,7 @@ export default function Sidebar({
               {(user.name || user.email || "?").trim().charAt(0).toUpperCase()}
             </span>
             <span className="name">{user.name || user.email}</span>
+            {user.guest && <span className="user-note">This browser only</span>}
           </button>
         </div>
       )}
@@ -382,13 +383,15 @@ export default function Sidebar({
           style={{ left: userMenu.x, bottom: userMenu.bottom }}
           onKeyDown={(e) => e.stopPropagation()}
         >
-          <div className="user-menu-email">{user.email}</div>
+          <div className="user-menu-email">
+            {user.guest ? "Drawings are saved only in this browser." : user.email}
+          </div>
           {user.role === "admin" &&
             menuItem("Users", () => {
               setUserMenu(null);
               setUsersOpen(true);
             })}
-          {menuItem("Sign out", () => {
+          {menuItem(user.guest ? "Sign in or create an account" : "Sign out", () => {
             setUserMenu(null);
             onSignOut?.();
           })}

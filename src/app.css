@@ -2161,3 +2161,39 @@ span.toc-twist {
     justify-content: flex-start;
   }
 }
+
+/* Dùng không cần tài khoản (khách): nút cuối thẻ đăng nhập và ghi chú ở chân cột bản vẽ. */
+.auth-guest {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: center;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.app .auth-guest-button {
+  width: 100%;
+  padding: 8px 12px;
+  color: var(--text);
+  font-size: 13px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.app .auth-guest-button:hover {
+  background: var(--hover);
+}
+
+.auth-guest small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.user-row .user-note {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11px;
+}

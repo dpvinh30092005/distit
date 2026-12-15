@@ -1,13 +1,53 @@
 <!doctype html>
-<html lang="vi">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Distit</title>
+    <title>Distit · Drawings, notes and slides that save themselves</title>
+    <meta
+      name="description"
+      content="A whiteboard for notes built on Excalidraw. Drawings autosave into folders, with search, a table of contents, slides, video notes and version history."
+    />
+    <!-- __ORIGIN__ được server thay bằng địa chỉ thật của trang (PUBLIC_URL). -->
+    <link rel="canonical" href="__ORIGIN__/" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="theme-color" content="#6965db" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Distit" />
+    <meta property="og:title" content="Distit · Drawings, notes and slides that save themselves" />
+    <meta
+      property="og:description"
+      content="A whiteboard for notes built on Excalidraw. Drawings autosave into folders, with search, a table of contents, slides, video notes and version history."
+    />
+    <meta property="og:url" content="__ORIGIN__/" />
+    <meta property="og:image" content="__ORIGIN__/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Distit logo with the line: drawings, notes and slides that save themselves" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Distit · Drawings, notes and slides that save themselves" />
+    <meta
+      name="twitter:description"
+      content="A whiteboard for notes built on Excalidraw. Drawings autosave into folders, with search, a table of contents, slides, video notes and version history."
+    />
+    <meta name="twitter:image" content="__ORIGIN__/og-image.png" />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Distit",
+        "url": "__ORIGIN__/",
+        "description": "A whiteboard for notes built on Excalidraw. Drawings autosave into folders, with search, a table of contents, slides, video notes and version history.",
+        "applicationCategory": "DesignApplication",
+        "operatingSystem": "Web",
+        "browserRequirements": "Requires JavaScript",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+      }
+    </script>
     <script>
       // Tải font từ chính server này thay vì CDN.
       window.EXCALIDRAW_ASSET_PATH = "/";
@@ -15,6 +55,7 @@
   </head>
   <body>
     <div id="root"></div>
+    <noscript>Distit is a drawing and note-taking app. Turn on JavaScript to use it.</noscript>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
