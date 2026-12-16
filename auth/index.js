@@ -4,6 +4,7 @@ import express from "express";
 import { mountAdmin } from "./admin.js";
 import { mountGoogle } from "./google.js";
 import { createLimiter, readCookie } from "./http.js";
+import { createPresence } from "./presence.js";
 import { hashPassword, PASSWORD_MAX, PASSWORD_MIN, verifyPassword } from "./password.js";
 import { createStore, normEmail, publicUser, SESSION_MS } from "./store.js";
 
@@ -15,6 +16,7 @@ const DISABLED = "This account is disabled.";
 // publicUrl: origin dạng "https://distit.dpvinh.store". google: { clientId, clientSecret } hoặc null.
 export async function createAccounts({ dataDir, publicUrl, google, spaces, deletedDir }) {
   const store = await createStore(dataDir);
+  const presence = await createPresence(dataDir);
   const origin = new URL(publicUrl).origin;
   const secure = new URL(publicUrl).protocol === "https:";
   const cookieOpts = { httpOnly: true, sameSite: "lax", secure, path: "/" };
@@ -22,6 +24,8 @@ export async function createAccounts({ dataDir, publicUrl, google, spaces, delet
   const loginByIp = createLimiter({ max: 10, windowMs: 15 * 60_000 });
   const loginByEmail = createLimiter({ max: 10, windowMs: 15 * 60_000 });
   const signupByIp = createLimiter({ max: 5, windowMs: 3600_000 });
+  const pingByIp = createLimiter({ max: 600, windowMs: 15 * 60_000 });
+  const guestByIp = createLimiter({ max: 10, windowMs: 3600_000 });
 
   async function startSession(res, user) {
     const token = await store.createSession(user.id);
@@ -99,6 +103,29 @@ export async function createAccounts({ dataDir, publicUrl, google, spaces, delet
       res.json({ user: publicUser(user) });
     });
 
+    // Tab đang mở báo "vẫn đang dùng" mỗi phút (xem presence.js). Người đã đăng nhập thì chính
+    // việc đọc phiên đã cập nhật lastSeenAt; khách gửi kèm mã ngẫu nhiên của tab.
+    app.post("/api/auth/ping", json, (req, res) => {
+      const ip = req.ip;
+      if (!pingByIp.blocked(ip)) {
+        pingByIp.hit(ip);
+        const user = currentUser(req);
+        const tab = req.body?.tab;
+        if (!user && presence.isTabId(tab)) presence.seeGuestTab(tab);
+      }
+      res.json({ ok: true });
+    });
+
+    // Có người vừa bấm "Use without an account": chỉ tăng bộ đếm, không lưu gì khác.
+    app.post("/api/auth/guest", async (req, res) => {
+      const ip = req.ip;
+      if (!guestByIp.blocked(ip)) {
+        guestByIp.hit(ip);
+        await presence.guestStarted();
+      }
+      res.json({ ok: true });
+    });
+
     app.post("/api/auth/logout", async (req, res) => {
       const token = readCookie(req, COOKIE);
       if (token) await store.dropSession(token);
@@ -127,6 +154,6 @@ export async function createAccounts({ dataDir, publicUrl, google, spaces, delet
   return {
     mount,
     requireUser,
-    mountAdmin: (app) => mountAdmin(app, { store, spaces, deletedDir }),
+    mountAdmin: (app) => mountAdmin(app, { store, spaces, deletedDir, presence }),
   };
 }

@@ -2197,3 +2197,44 @@ span.toc-twist {
   color: var(--muted);
   font-size: 11px;
 }
+
+.users-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.users-stats > div {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.users-stats dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.users-stats dd {
+  display: flex;
+  flex-direction: column;
+  margin: 2px 0 0;
+}
+
+.users-stats strong {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.users-stats span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+@media (max-width: 560px) {
+  .users-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

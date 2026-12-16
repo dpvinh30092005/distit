@@ -23,6 +23,40 @@ function lastSeen(at) {
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
+// Hàng số liệu: đang online, có dùng trong 24 giờ / 7 ngày, và tổng từ trước tới giờ.
+// Khách không có tài khoản chỉ đếm được lúc đang mở app và số lần bắt đầu dùng.
+function UsageStats({ stats }) {
+  const a = stats.accounts;
+  const g = stats.guests;
+  const cells = [
+    {
+      label: "Online now",
+      value: a.online + g.online,
+      sub: `${plural(a.online, "account")} · ${plural(g.online, "guest")}`,
+    },
+    { label: "Active in 24 hours", value: a.day, sub: plural(a.day, "account") },
+    { label: "Active in 7 days", value: a.week, sub: plural(a.week, "account") },
+    {
+      label: "All time",
+      value: a.total + g.started,
+      sub: `${plural(a.total, "account")} · ${plural(g.started, "guest")}`,
+    },
+  ];
+  return (
+    <dl className="users-stats">
+      {cells.map((c) => (
+        <div key={c.label}>
+          <dt>{c.label}</dt>
+          <dd>
+            <strong>{c.value}</strong>
+            <span>{c.sub}</span>
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 export default function UsersDialog({ me, onClose }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
@@ -36,8 +70,11 @@ export default function UsersDialog({ me, onClose }) {
     }
   }, []);
 
+  // Tải lại mỗi 30 giây để số người online luôn mới.
   useEffect(() => {
     load();
+    const timer = setInterval(load, 30_000);
+    return () => clearInterval(timer);
   }, [load]);
 
   // Mỗi thao tác xong thì tải lại danh sách, kể cả khi server báo lỗi.
@@ -88,6 +125,7 @@ export default function UsersDialog({ me, onClose }) {
           </p>
         )}
         {!data && !error && <p className="users-empty">Loading…</p>}
+        {data?.stats && <UsageStats stats={data.stats} />}
         {data && (
           <ul className="users-list">
             {users.map((u) => {

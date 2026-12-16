@@ -156,6 +156,16 @@ async function withImages(data) {
 
 // Tài khoản. /api/auth/me hỏng (server cũ chưa có) thì coi như chế độ local.
 export const getMe = () => request("/api/auth/me");
+
+// Báo server "tab này vẫn đang dùng app" (để admin thấy ai đang online). Khách gửi một mã ngẫu
+// nhiên chỉ sống trong bộ nhớ của tab, không lưu ở đâu cả. Chế độ máy cá nhân không cần.
+const tabId = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
+export function ping() {
+  if (!accounts) return Promise.resolve();
+  return request("/api/auth/ping", json("POST", guest ? { tab: tabId } : {})).catch(() => {});
+}
+// Có người bắt đầu dùng không cần tài khoản: server chỉ tăng một bộ đếm.
+export const countGuestStart = () => request("/api/auth/guest", { method: "POST" }).catch(() => {});
 export const signUp = (body) => request("/api/auth/signup", json("POST", body));
 export const logIn = (body) => request("/api/auth/login", json("POST", body));
 export const logOut = () => request("/api/auth/logout", { method: "POST" });
