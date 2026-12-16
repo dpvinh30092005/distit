@@ -3,11 +3,14 @@ import { existsSync } from "node:fs";
 import { mkdir, rename } from "node:fs/promises";
 import path from "node:path";
 import { stamp } from "../space.js";
+import { ONLINE_MS } from "./presence.js";
 
 const NOT_SELF = "You can't do that to your own account.";
 const LAST_ADMIN = "There must always be at least one enabled admin.";
 
-export function mountAdmin(app, { store, spaces, deletedDir }) {
+const DAY = 24 * 3600_000;
+
+export function mountAdmin(app, { store, spaces, deletedDir, presence }) {
   app.use("/api/admin", (req, res, next) => {
     if (req.user?.role !== "admin") return res.status(403).json({ error: "Only an admin can do that." });
     next();
@@ -32,6 +35,22 @@ export function mountAdmin(app, { store, spaces, deletedDir }) {
     };
   }
 
+  // Số tài khoản có dùng app trong từng khoảng thời gian (theo lastSeenAt), và số khách.
+  function stats() {
+    const now = Date.now();
+    const seenWithin = (ms) =>
+      store.users().filter((u) => !u.disabled && Number.isFinite(u.lastSeenAt) && now - u.lastSeenAt <= ms).length;
+    return {
+      accounts: {
+        total: store.users().length,
+        online: seenWithin(ONLINE_MS),
+        day: seenWithin(DAY),
+        week: seenWithin(7 * DAY),
+      },
+      guests: presence.guestStats(),
+    };
+  }
+
   // Sau khi đổi (hoặc bỏ đi) tài khoản id thì còn admin nào đang hoạt động không?
   function adminLeft(id, after) {
     return store.users().some((u) => {
@@ -42,7 +61,7 @@ export function mountAdmin(app, { store, spaces, deletedDir }) {
 
   app.get("/api/admin/users", async (_req, res) => {
     const users = await Promise.all(store.users().map(describe));
-    res.json({ users, totalBytes: users.reduce((sum, u) => sum + u.bytes, 0) });
+    res.json({ users, totalBytes: users.reduce((sum, u) => sum + u.bytes, 0), stats: stats() });
   });
 
   app.patch("/api/admin/users/:id", async (req, res) => {

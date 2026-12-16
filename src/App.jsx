@@ -219,6 +219,17 @@ export default function App({ user, onSignOut }) {
     dialog?.resolve(ok);
     setDialog(null);
   };
+  // Mỗi phút báo server là tab vẫn đang dùng, chỉ khi tab đang hiện trên màn hình.
+  useEffect(() => {
+    const beat = () => document.visibilityState === "visible" && api.ping();
+    beat();
+    const timer = setInterval(beat, 60_000);
+    document.addEventListener("visibilitychange", beat);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", beat);
+    };
+  }, []);
   const [excalidrawAPI, setExcalidrawAPI] = useState(null);
   liveAPI = excalidrawAPI;
   // Chế độ tài khoản: ảnh nằm riêng trên server. serverImagesRef: các ảnh server chắc chắn đã có

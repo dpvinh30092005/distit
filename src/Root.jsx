@@ -79,6 +79,7 @@ export default function Root() {
   const startGuest = useCallback(() => {
     writeGuest(true);
     api.setGuestMode(guestStore);
+    api.countGuestStart();
     guestStore.keepStorage();
     setNotice("");
     setGuest(true);
